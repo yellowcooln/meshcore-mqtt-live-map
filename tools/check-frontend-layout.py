@@ -5,7 +5,7 @@ Run with Playwright + Chromium installed:
 Use an isolated app with no production data. External map providers are mocked;
 this tests actual app DOM/layout, not providers or physical desktop/mobile OSes.
 Touch contexts emulate coarse pointers; narrow mouse contexts retain controls.
-For offline fixtures, pass --vendor-dir with Leaflet CSS/JS and leaflet-heat.js.
+For offline fixtures, pass --vendor-dir with Leaflet CSS/JS.
 """
 import argparse
 import base64
@@ -22,7 +22,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("url")
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--vendor-dir", type=Path,
-                    help="Offline Leaflet CSS, JS and leaflet-heat.js directory")
+                    help="Offline Leaflet CSS and JS directory")
 parser.add_argument("--context", help="Run one named browser context")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
@@ -36,8 +36,7 @@ for asset in ("app.js", "styles.css"):
   json.dumps(source_hashes, indent=2)
 )
 cdn = {}
-for name in ["leaflet@1.9.4/dist/leaflet.css", "leaflet@1.9.4/dist/leaflet.js",
-             "leaflet.heat@0.2.0/dist/leaflet-heat.js"]:
+for name in ["leaflet@1.9.4/dist/leaflet.css", "leaflet@1.9.4/dist/leaflet.js"]:
   url = "https://unpkg.com/" + name
   if args.vendor_dir:
     cdn[url] = (args.vendor_dir / name.rsplit("/", 1)[-1]).read_bytes()

@@ -14,14 +14,18 @@ SW_JS = Path(__file__).resolve().parents[1] / "backend/static/sw.js"
   "meshmap-pwa-v7-maplibre6", "meshmap-pwa-v8-live-updates",
   "meshmap-pwa-v9-snapshot-startup", "meshmap-pwa-v10-propagation-worker",
   "meshmap-pwa-v11-maplibre618", "meshmap-pwa-v12-maplibre619",
-  "meshmap-pwa-v13-auth-storage"
+  "meshmap-pwa-v13-auth-storage",
+  "meshmap-pwa-v14-large-map-performance"
 ])
 @pytest.mark.parametrize("asset", [
   "app.js?v=1.9.9", "styles.css", "propagation-worker.js", "turnstile.js",
   "vendor/maplibre/maplibre-gl.mjs",
   "vendor/maplibre/maplibre-gl-shared.mjs",
   "vendor/maplibre/maplibre-gl-worker.mjs",
-  "vendor/maplibre/maplibre-gl.css"
+  "vendor/maplibre/maplibre-gl-worker.mjs?v=6.20.0",
+  "vendor/maplibre/maplibre-gl.css",
+  "vendor/maplibre-leaflet/leaflet-maplibre-gl.js",
+  "vendor/leaflet-heat/leaflet-heat-global.js?v=1.10.0"
 ])
 @pytest.mark.parametrize("late_old_write", [False, True])
 def test_service_worker_activation_retires_legacy_frontend_cache(

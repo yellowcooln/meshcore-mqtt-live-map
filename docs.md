@@ -20,17 +20,18 @@ This project renders live MeshCore traffic on a Leaflet + OpenStreetMap map. A F
 
 ## Runtime and frontend asset maintenance
 
-Docker uses Python `3.15.1-slim` and official Node `24.22.1` on Debian trixie.
+Docker stays on the Python `3.15` stable minor and Node `24` LTS line on Debian
+trixie; exact patch tags are maintained in `backend/Dockerfile`.
 Node's npm 11 is used only in the build stage; the runtime contains the Node
 executable, required shared libraries, and the lockfile-resolved decoder.
-PyYAML `6.0.3` currently falls back to its pure-Python build on Python 3.15
-(no cp315 wheel); do not assume LibYAML acceleration is present.
+Verify `yaml.__with_libyaml__` in the built image rather than assuming PyYAML
+has its optional native acceleration on every Python/architecture combination.
 
 For non-Docker development, use Node 24 and run `npm ci --prefix backend`
 then `npm run build:assets --prefix backend` before serving the app. Generated
 `backend/static/vendor/` files are ignored; `backend/package-lock.json` is the
 authoritative integrity-checked source. Docker performs these steps itself.
-MapLibre `6.16.0` is ESM-only: `map-renderer.mjs` imports its namespace, then the
+MapLibre `6` is ESM-only: `map-renderer.mjs` imports its namespace, then the
 Leaflet bridge, then starts the existing classic `app.js`. Keep its entry,
 shared module, and module worker together. The worker is same-origin and the
 page's CSP restricts `worker-src` to `'self'` without `blob:` or `unsafe-eval`.
@@ -40,8 +41,11 @@ MapLibre requires WebGL2. Missing assets or unsupported/failed vector setup
 fall back to the light raster map without blocking the dashboard/WebSocket;
 selected-layer storage and body theme reflect that actual fallback. Keep
 OpenFreeMap, OpenMapTiles and OpenStreetMap attribution visible. Leaflet Heat
-is pinned to `0.2.0` with SRI. When renderer assets change, update the CSS SRI
-and service-worker cache generation together. OpenFreeMap remains an external
+is npm-pinned and served from the same origin using its classic
+`leaflet-heat-global.js` build and bundled license. Its default 1.x build is
+an ES module and is not a drop-in script replacement for `L.heatLayer`.
+When renderer assets change, verify the CSS SRI against the installed package
+and refresh the service-worker cache generation. OpenFreeMap remains an external
 no-SLA provider. Server Pillow previews retain their separate documented
 CARTO-key / OpenStreetMap behavior; the interactive renderer is not reused
 for those images.
@@ -49,6 +53,28 @@ for those images.
 CI builds and runs the test suite in the actual production image, including
 the pinned Node decoder. Local amd64 verification does not prove arm64
 runtime or hosted publication; verify those independently before release.
+
+### Pre-release dependency check
+
+Do not use an empty Dependabot PR list as the freshness gate. Version-update
+jobs run weekly and GitHub applies a default three-day cooldown even without
+an explicit `cooldown` block; a successful job can deliberately filter out a
+release that is already available. Security updates do not use that default
+cooldown. Check the actual updater logs and registry versions before release.
+
+Check production and development pip environments with `pip list --outdated`
+and `pip check`. In an isolated Node 24 install, run `npm outdated --json`,
+`npm outdated --all --json`, and `npm audit --json`; distinguish compatible
+transitive updates from newer versions outside their parents' ranges. Compare
+the official Docker tags on the supported runtime lines and resolve each
+workflow action's major alias to the latest release commit. Leaflet's remaining
+CDN CSS/JS pin must also be checked separately; Leaflet Heat is now tracked in
+`backend/package.json` instead of being an invisible CDN dependency.
+
+Apply the reviewed batch on `dev`, rebuild the production image, run the full
+suite and browser heat/renderer checks, then repeat the registry/PR check at the
+publication boundary. Future upstream releases can still appear after that
+assessment; do not disable updates or call unsupported major overrides current.
 
 ## Node identity and historical records
 
