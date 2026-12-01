@@ -1,5 +1,25 @@
 # Versions
 
+## v1.10.0 (11-16-2026)
+- Reduced large-map processing overhead by updating only the affected peer-history buckets for each route and moving global expiry into bounded background maintenance. Peer counts remain available with Route History disabled.
+- Reduced state-snapshot copying and moved state/history file writes off the event loop with serialized ownership. Changes arriving during saves remain pending, history appends cannot race compaction, and graceful shutdown flushes processed state and retained history work.
+- Fixed expired queued observations flashing as new live routes while retaining their history and peer evidence. Added version-aware route expiry so delayed cleanup cannot remove a refreshed same-ID route; distinct observers and changed-path observations remain separate evidence.
+- Hid zoom buttons on narrow touch screens so they no longer push mobile tool panels upward. Open tool panels reclaim or reserve that space automatically when touch/mouse input mode changes, without a page refresh. Pinch zoom and desktop/narrow-mouse zoom controls remain available.
+- Added a reproducible offline large-map benchmark and regression coverage for bounded peer-history maintenance, asynchronous persistence failure/cancellation/shutdown recovery, route expiry and generation ordering, distinct route observations, and touch-screen zoom-control layout. Benchmark completion includes actual WebSocket receipt and history-file readback rather than queue depth alone.
+- Fixed MQTT observers incorrectly switching between repeater, room server, and companion roles after receiving adverts from nodes outside the map boundary or with zero coordinates.
+- Decoded role updates now target the sender rather than the observer, including when coordinate overrides are used. Normal observer status role updates remain unchanged.
+- Thanks to [@tmcgee](https://github.com/tmcgee) for investigating and fixing this in [PR #130](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/130).
+- Updated FastAPI from `0.162.0` to `0.165.0` and MapLibre GL from `6.16.0` to `6.20.0`, including PRs #128, #129, #133, #135, and #137 and a fresh pre-release registry sweep. FastAPI requires Python `3.11` or newer for source installations.
+- Updated HTTPX from `0.28.1` to `0.29.0`, Uvicorn from `0.54.0` to `0.55.0`, and compatible renderer/Leaflet type/protobuf lockfile dependencies. Retained the decoder's upstream-owned dependency constraints.
+- Updated Leaflet Heat from `0.2.0` to `1.0.1` using its classic global build, with improved pan/pinch/fly-to rendering and redraw cleanup. Moved it from a CDN-only script into the npm lockfile and same-origin asset build so Dependabot can track it; preserved its bundled license and added asset/cache regressions.
+- Documented the pre-release registry, transitive, runtime, action and CDN checks needed to catch updates hidden by Dependabot's default cooldown.
+- Updated the development HTTPX2 client from `2.16.0` to `2.17.0`, including PR #136 and the pre-release registry sweep.
+- Updated the Docker runtime from Python `3.15.1-slim` to stable `3.15.2-slim` and Node `24.22.1-trixie-slim` to `24.23.0-trixie-slim`, including PRs #127, #131, and #132.
+- Updated container builds to apply Debian vendor security updates and install pip `26.3` through separately tracked installer-tooling requirements. CI and published images now refresh base/dependency layers rather than reusing stale installations; added build-freshness regressions and whole-image audit guidance.
+- Removed unused Turnstile visitor-token copies from localStorage and sessionStorage. Existing copies are removed on verification and map startup; cleanup tolerates blocked browser storage and leaves cookies and saved map preferences unchanged.
+- Refreshed the PWA static-asset cache so existing installations load the updated MapLibre modules, worker, stylesheet, authentication cleanup, route-expiry fixes, and touch layout instead of retaining previous cached assets.
+- Kept Python on the stable `3.15` minor and Node on the `24` LTS line. Dependabot keeps Python patch updates enabled while future Python minor/major and Node-major runtime migrations require deliberate review.
+
 ## v1.9.9 (11-04-2026)
 - Fix Propagation renders stuck at 0% by loading a same-origin static worker without relaxing the worker CSP. Recover from worker startup, messaging and render failures with an explicit retry, ignore stale/cancelled work, and refresh the PWA asset cache (including subpath worker caching) without caching failed asset responses.
 - Updated Paho MQTT from `2.1.0` to `2.2.0` and MapLibre GL from `6.15.0` to `6.16.0` through PRs #120 and #121.

@@ -58,6 +58,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: yellowcooln/meshcore-mqtt-live-map
+          labels: |
+            org.opencontainers.image.licenses=MIT
           tags: |
             type=raw,value=latest,enable=${{ github.ref_name == 'main' }}
             type=ref,event=branch
@@ -70,6 +72,9 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           platforms: linux/amd64,linux/arm64
+          # Refresh base images and dependency/security-install layers.
+          pull: true
+          no-cache: true
           push: ${{ github.event_name != 'pull_request' }}
           build-args: |
             APP_VERSION=${{ steps.app-version.outputs.value }}

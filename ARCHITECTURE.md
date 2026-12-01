@@ -1,7 +1,7 @@
 # Architecture Guide
 
 This document explains how the Mesh Live Map codebase is organized and how the components interact.
-Current version: `1.9.9` (see `VERSIONS.md`).
+Current version: `1.10.0` (see `VERSIONS.md`).
 
 ## High-Level Overview
 
@@ -36,6 +36,7 @@ mesh-live-map-dev/
 │   ├── state.py            # Shared in-memory state (devices, routes, etc.)
 │   ├── decoder.py          # Payload parsing, MeshCore decoding
 │   ├── history.py          # Route history persistence (24h rolling window)
+│   ├── persistence.py      # Serialized, cancellation-safe off-loop file I/O
 │   ├── los.py              # Line-of-sight calculations, elevation API
 │   ├── weather.py          # Weather radar country-bounds router
 │   ├── turnstile.py        # Cloudflare Turnstile verification + tokens
@@ -60,7 +61,8 @@ mesh-live-map-dev/
 │   │   ├── sw.js           # PWA service worker
 │   │   └── logo.png        # Site branding
 │   ├── Dockerfile          # Container build
-│   └── requirements.txt    # Python dependencies
+│   ├── requirements-build.txt # Tracked Python installer tooling
+│   └── requirements.txt    # Application Python dependencies
 ├── data/                   # Runtime state (created at first run)
 │   ├── state.json          # Persisted devices, trails, names
 │   ├── route_history.jsonl # Rolling route history
@@ -84,6 +86,17 @@ mesh-live-map-dev/
 ---
 
 ## Backend Components
+
+### Container dependency boundaries
+
+The image stays on Python 3.15, Node 24 LTS and Debian trixie. The Node stage
+builds lockfile-pinned frontend assets; npm remains build-only. The runtime
+applies available Debian package upgrades and installs the pip version from
+`backend/requirements-build.txt` before resolving application requirements.
+CI and published images pull fresh bases and rebuild dependency layers so
+cached installations cannot hide vendor security updates. Whole-image scans
+must distinguish application packages, pip's vendored libraries and libraries
+embedded in Node/Python; an APT update does not patch those embedded copies.
 
 ### app.py (Main Application)
 
@@ -161,6 +174,43 @@ Maintains a 24-hour rolling window of route segments:
 - Compacted periodically to remove old entries
 - Aggregated into edges with counts for visualization
 
+Route ingestion updates only the affected peer buckets. Global peer expiry runs
+in the existing reaper, yielding between bounded batches rather than scanning
+all retained buckets for every incoming route. Startup pruning and read-time
+cutoff filtering remain in place. Peer buckets remain active when Route History
+is disabled.
+
+### persistence.py (File Writer Ownership)
+
+`FileWriter` serializes off-loop file operations and retains ownership until a
+running operation finishes, including during repeated cancellation. Callers
+await their writes; they do not create an unbounded queue of background save
+jobs. State snapshots own their mutable data before leaving the event loop;
+scalar peer-bucket mappings are copied without recursive per-counter copying.
+
+Live history appends and atomic compactions share a writer, so a compaction
+cannot replace a concurrently appended observation. Changes arriving during a
+state save or history compaction retain their dirty flags. Graceful shutdown
+finishes owned writes and flushes processed state and pending history compaction.
+The JSON/JSONL formats and configured retention/save intervals are unchanged.
+The in-memory incoming event queue is still not a durable journal: this does not
+promise recovery of queued, unprocessed events after a stop or crash.
+
+### Live Route Expiry
+
+Accepted observations retain their original timestamps and history/peer evidence
+even when already too old for live display. Only unexpired routes enter the live
+route dictionary and are published as live routes. Each published replacement
+has a process-local positive `generation`, which is not persisted.
+
+The reaper removes captured routes before awaiting network sends. Its
+`route_remove` frames retain `route_ids` and include `route_generations` mapping
+each removed ID to its captured generation. Updated clients ignore an obsolete
+removal targeting an older generation. This prevents a delayed cleanup from
+deleting a refreshed same-ID route; older clients retain their legacy removal
+behavior until their assets refresh. Full snapshots reset the live-route view,
+so generations are not compared across backend restarts.
+
 ### los.py (Line of Sight)
 
 Calculates terrain-based line of sight:
@@ -200,6 +250,13 @@ A single file containing all client-side logic:
 Route rendering notes:
 - In dev mode (`PROD_MODE=false`), route lines are clickable and log hop-by-hop debug details to the browser console (PR #14).
 - Show Hops displays plain prefix values (`Prefix: AB` / `Prefix: ABCD` / `Prefix: ABCDEF`) from decoded path data and now uses backend `point_ids` for hop ordering.
+
+Tool-panel layout measures visible bottom controls so panels clear both map
+credits and zoom buttons. The narrow-touch media query also has a change
+listener: switching primary input capability schedules layout on the next
+animation frame, after CSS updates control visibility. This does not require a
+viewport resize or page reload. Both modern and legacy media-query listener APIs
+are supported; the existing resize and attribution observers remain active.
 
 ### styles.css (Styling)
 
@@ -400,4 +457,4 @@ npx eslint backend/static/app.js
 ```
 
 Versioning:
-- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.9.9`).
+- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.10.0`).

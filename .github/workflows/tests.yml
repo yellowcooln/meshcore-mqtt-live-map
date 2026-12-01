@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build production runtime (Python 3.15 / Node 24)
-        run: docker build --build-arg APP_VERSION="$(tr -d '\r\n' < VERSION.txt)" -t meshmap-test backend
+        run: docker build --pull --no-cache --build-arg APP_VERSION="$(tr -d '\r\n' < VERSION.txt)" -t meshmap-test backend
 
       - name: Run tests inside the production runtime
         run: |

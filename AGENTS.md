@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Current version: `1.9.9` (see `VERSIONS.md`).
+Current version: `1.10.0` (see `VERSIONS.md`).
 
 ## Project Structure & Module Organization
 - `backend/app.py` wires FastAPI routes, MQTT lifecycle, and websocket broadcast flow.
@@ -13,13 +13,13 @@ Current version: `1.9.9` (see `VERSIONS.md`).
 - `backend/static/styles.css` holds all UI styles.
 - `backend/static/app.js` holds all client-side map logic.
 - `backend/static/sw.js` is the PWA service worker.
-- `backend/requirements.txt` and `backend/Dockerfile` define Python and Node dependencies.
+- `backend/requirements.txt` defines application Python dependencies; `backend/requirements-build.txt` tracks installer tooling. `backend/Dockerfile` also pins Node.
 - `docker-compose.yaml` runs the service as `meshmap-live`.
 - `.github/workflows/docker-publish.yml` publishes the prebuilt DockerHub image.
 - `deploy/` contains image-based examples for compose, Swarm, and Kubernetes.
 - `data/` stores persisted state (`state.json`), route history (`route_history.jsonl`), role overrides (`device_roles.json`), and optional neighbor overrides (`neighbor_overrides.json`).
 - `.env` holds dev runtime settings; `.env.example` mirrors template defaults.
-- `VERSION.txt` tracks the current version (now `1.9.9`); append changes in `VERSIONS.md`.
+- `VERSION.txt` tracks the current version (now `1.10.0`); append changes in `VERSIONS.md`.
 
 ## Build, Test, and Development Commands
 - `docker compose up -d --build` rebuilds and restarts the backend (preferred workflow).

@@ -1,4 +1,4 @@
-// Copy only the production ESM graph and licenses, never development bundles.
+// Copy production browser builds and licenses, never development bundles.
 import { copyFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -12,6 +12,9 @@ for (const [packageName, folder, files] of [
   ]],
   ['@maplibre/maplibre-gl-leaflet', 'maplibre-leaflet', [
     'leaflet-maplibre-gl.js', 'LICENSE'
+  ]],
+  ['leaflet.heat', 'leaflet-heat', [
+    'dist/leaflet-heat-global.js', 'LICENSE'
   ]]
 ]) {
   const target = resolve(destination, folder);

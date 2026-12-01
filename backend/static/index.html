@@ -78,6 +78,14 @@
 
     // Check Turnstile authentication
     (function () {
+      // Retire unused copies without changing cookies or saved preferences.
+      for (const storageName of ['sessionStorage', 'localStorage']) {
+        try {
+          window[storageName].removeItem('meshmap_auth_token');
+        } catch (_error) {
+          // Storage may be blocked; still attempt cleanup of the other store.
+        }
+      }
       const turnstileEnabled = document.body.getAttribute('data-turnstile-enabled') === 'true';
       if (!turnstileEnabled) {
         console.log('[auth] Turnstile disabled, loading map');
@@ -476,9 +484,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"
-    integrity="sha384-mFKkGiGvT5vo1fEyGCD3hshDdKmW3wzXW/x+fWriYJArD0R3gawT6lMvLboM22c0"
-    crossorigin="anonymous"></script>
+  <script src="{{STATIC_BASE}}/vendor/leaflet-heat/leaflet-heat-global.js?v={{ASSET_VERSION}}"></script>
   <script type="module" src="{{STATIC_BASE}}/map-renderer.mjs?v={{ASSET_VERSION}}"></script>
 </body>
 
