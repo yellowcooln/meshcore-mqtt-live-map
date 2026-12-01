@@ -13,7 +13,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - `backend/static/styles.css` holds all UI styles.
 - `backend/static/app.js` holds all client-side map logic.
 - `backend/static/sw.js` is the PWA service worker.
-- `backend/requirements.txt` and `backend/Dockerfile` define Python and Node dependencies.
+- `backend/requirements.txt` defines application Python dependencies; `backend/requirements-build.txt` tracks installer tooling. `backend/Dockerfile` also pins Node.
 - `docker-compose.yaml` runs the service as `meshmap-live`.
 - `.github/workflows/docker-publish.yml` publishes the prebuilt DockerHub image.
 - `deploy/` contains image-based examples for compose, Swarm, and Kubernetes.

@@ -72,6 +72,9 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           platforms: linux/amd64,linux/arm64
+          # Refresh base images and dependency/security-install layers.
+          pull: true
+          no-cache: true
           push: ${{ github.event_name != 'pull_request' }}
           build-args: |
             APP_VERSION=${{ steps.app-version.outputs.value }}

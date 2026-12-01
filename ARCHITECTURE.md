@@ -61,7 +61,8 @@ mesh-live-map-dev/
 │   │   ├── sw.js           # PWA service worker
 │   │   └── logo.png        # Site branding
 │   ├── Dockerfile          # Container build
-│   └── requirements.txt    # Python dependencies
+│   ├── requirements-build.txt # Tracked Python installer tooling
+│   └── requirements.txt    # Application Python dependencies
 ├── data/                   # Runtime state (created at first run)
 │   ├── state.json          # Persisted devices, trails, names
 │   ├── route_history.jsonl # Rolling route history
@@ -85,6 +86,17 @@ mesh-live-map-dev/
 ---
 
 ## Backend Components
+
+### Container dependency boundaries
+
+The image stays on Python 3.15, Node 24 LTS and Debian trixie. The Node stage
+builds lockfile-pinned frontend assets; npm remains build-only. The runtime
+applies available Debian package upgrades and installs the pip version from
+`backend/requirements-build.txt` before resolving application requirements.
+CI and published images pull fresh bases and rebuild dependency layers so
+cached installations cannot hide vendor security updates. Whole-image scans
+must distinguish application packages, pip's vendored libraries and libraries
+embedded in Node/Python; an APT update does not patch those embedded copies.
 
 ### app.py (Main Application)
 

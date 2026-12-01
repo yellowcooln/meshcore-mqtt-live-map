@@ -24,6 +24,11 @@ Docker stays on the Python `3.15` stable minor and Node `24` LTS line on Debian
 trixie; exact patch tags are maintained in `backend/Dockerfile`.
 Node's npm 11 is used only in the build stage; the runtime contains the Node
 executable, required shared libraries, and the lockfile-resolved decoder.
+Python installer tooling is pinned in `backend/requirements-build.txt` so the
+existing backend pip scan can track it separately from application dependencies.
+Runtime builds apply available Debian upgrades before installing dependencies.
+Both CI and the image publisher pull fresh bases and bypass cached dependency
+layers; local release verification must use `docker build --pull --no-cache` too.
 Verify `yaml.__with_libyaml__` in the built image rather than assuming PyYAML
 has its optional native acceleration on every Python/architecture combination.
 
@@ -70,6 +75,14 @@ the official Docker tags on the supported runtime lines and resolve each
 workflow action's major alias to the latest release commit. Leaflet's remaining
 CDN CSS/JS pin must also be checked separately; Leaflet Heat is now tracked in
 `backend/package.json` instead of being an invisible CDN dependency.
+
+Scan the exact published amd64 and arm64 images for OS and language findings,
+including pip's nested vendored dependencies. Compare installed Debian packages
+with current vendor candidates in a disposable container. Preserve unresolved
+findings and check affected components before calling a source-package match an
+app vulnerability: pip ships only the pkg_resources subset of setuptools, for
+example. Node/Python can embed their own libraries, which APT does not update.
+A clean freeze/npm audit or zero fixable findings does not mean zero CVEs.
 
 Apply the reviewed batch on `dev`, rebuild the production image, run the full
 suite and browser heat/renderer checks, then repeat the registry/PR check at the

@@ -49,6 +49,24 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Coordinate overrides: `DEVICE_COORDS_FILE` (default `/data/device_coords.json`).
 - Neighbor overrides: `NEIGHBOR_OVERRIDES_FILE` can force adjacency pairs for hash collisions.
 
+## Runtime and dependency changes
+
+Keep Python on the reviewed stable minor and Node on the reviewed LTS major.
+Python application pins live in `backend/requirements.txt`; pip installer
+tooling is tracked separately in `backend/requirements-build.txt`, covered by
+the existing `/backend` Dependabot pip scan. Build with:
+
+```sh
+docker build --pull --no-cache \
+  --build-arg APP_VERSION="$(tr -d '\r\n' < VERSION.txt)" \
+  -t meshmap-test backend
+```
+
+Then run the production-runtime tests from the CI workflow. Verify installed
+OS/tooling versions and scan the exact published architecture images.
+Keep vendor-unfixed and component-only findings separate from confirmed app
+issues; package-manager freeze audits do not cover every vendored library.
+
 ## Large-map performance regression
 
 Use `tools/benchmark-large-map.py` inside the production Python/Node runtime,

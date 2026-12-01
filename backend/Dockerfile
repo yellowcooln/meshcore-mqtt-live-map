@@ -1,4 +1,4 @@
-FROM node:24.22.3-trixie-slim AS node-assets
+FROM node:24.23.0-trixie-slim AS node-assets
 WORKDIR /assets
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
@@ -15,6 +15,7 @@ WORKDIR /app
 # Official Node and Python stages share Debian trixie/glibc. Retain only the
 # Node executable and its runtime libraries; npm 11 stays in the build stage.
 RUN apt-get update \
+  && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends \
     git libstdc++6 libatomic1 tzdata \
   && rm -rf /var/lib/apt/lists/*
@@ -23,8 +24,9 @@ COPY --from=node-assets /assets/node_modules /app/node_modules
 RUN node --version \
   && node --input-type=module -e "await import('@michaelhart/meshcore-decoder')"
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-build.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-build.txt \
+  && python -m pip install --no-cache-dir -r requirements.txt
 
 COPY *.py /app/
 COPY static /app/static

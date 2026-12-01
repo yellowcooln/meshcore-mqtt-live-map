@@ -14,7 +14,8 @@
 - Updated Leaflet Heat from `0.2.0` to `1.0.1` using its classic global build, with improved pan/pinch/fly-to rendering and redraw cleanup. Moved it from a CDN-only script into the npm lockfile and same-origin asset build so Dependabot can track it; preserved its bundled license and added asset/cache regressions.
 - Documented the pre-release registry, transitive, runtime, action and CDN checks needed to catch updates hidden by Dependabot's default cooldown.
 - Updated the development HTTPX2 client from `2.16.0` to `2.17.0`, including PR #136 and the pre-release registry sweep.
-- Updated the Docker runtime from Python `3.15.1-slim` to stable `3.15.2-slim` and Node `24.22.1-trixie-slim` to `24.22.3-trixie-slim` through PRs #127, #131, and #132.
+- Updated the Docker runtime from Python `3.15.1-slim` to stable `3.15.2-slim` and Node `24.22.1-trixie-slim` to `24.23.0-trixie-slim`, including PRs #127, #131, and #132.
+- Updated container builds to apply Debian vendor security updates and install pip `26.3` through separately tracked installer-tooling requirements. CI and published images now refresh base/dependency layers rather than reusing stale installations; added build-freshness regressions and whole-image audit guidance.
 - Removed unused Turnstile visitor-token copies from localStorage and sessionStorage. Existing copies are removed on verification and map startup; cleanup tolerates blocked browser storage and leaves cookies and saved map preferences unchanged.
 - Refreshed the PWA static-asset cache so existing installations load the updated MapLibre modules, worker, stylesheet, authentication cleanup, route-expiry fixes, and touch layout instead of retaining previous cached assets.
 - Kept Python on the stable `3.15` minor and Node on the `24` LTS line. Dependabot keeps Python patch updates enabled while future Python minor/major and Node-major runtime migrations require deliberate review.
