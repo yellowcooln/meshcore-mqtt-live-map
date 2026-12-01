@@ -15,10 +15,12 @@ SW_JS = Path(__file__).resolve().parents[1] / "backend/static/sw.js"
   "meshmap-pwa-v9-snapshot-startup", "meshmap-pwa-v10-propagation-worker",
   "meshmap-pwa-v11-maplibre618", "meshmap-pwa-v12-maplibre619",
   "meshmap-pwa-v13-auth-storage",
-  "meshmap-pwa-v14-large-map-performance"
+  "meshmap-pwa-v14-large-map-performance",
+  "meshmap-pwa-v15-maplibre620-heat"
 ])
 @pytest.mark.parametrize("asset", [
-  "app.js?v=1.9.9", "styles.css", "propagation-worker.js", "turnstile.js",
+  "app.js?v=1.9.9", "app.js?v=1.10.0", "styles.css",
+  "propagation-worker.js", "turnstile.js",
   "vendor/maplibre/maplibre-gl.mjs",
   "vendor/maplibre/maplibre-gl-shared.mjs",
   "vendor/maplibre/maplibre-gl-worker.mjs",

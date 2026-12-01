@@ -172,6 +172,46 @@ with sync_playwright() as playwright:
       page.screenshot(path=str(args.output / f"layout-{name}-{layer}.png"))
       if width <= 900:
         page.evaluate("document.querySelector('.hud').classList.remove('panel-hidden')")
+    if name == "mouse-412":
+      # Change only input capability. No reload, resize, or manual relayout:
+      # this reproduces remote DevTools changing a fixed-width emulator.
+      page.evaluate("""() => {
+        window.__inputResizeCount = 0;
+        window.addEventListener('resize', () => window.__inputResizeCount++);
+      }""")
+      session = context.new_cdp_session(page)
+      for stage, coarse in [("input-mouse-before", False),
+                            ("input-touch", True),
+                            ("input-mouse-restored", False)]:
+        session.send("Emulation.setTouchEmulationEnabled", {
+          "enabled": coarse, "maxTouchPoints": 5
+        })
+        page.wait_for_function("coarse => "
+          "matchMedia('(pointer: coarse)').matches === coarse", arg=coarse)
+        page.wait_for_timeout(150)
+        metric = page.evaluate("""() => {
+          const controls = [...document.querySelectorAll(
+            '.leaflet-bottom .leaflet-control, .maplibregl-ctrl-attrib')]
+            .map(el => el.getBoundingClientRect())
+            .filter(r => r.width > 0 && r.height > 0);
+          return {width: innerWidth, height: innerHeight,
+            coarse: matchMedia('(pointer: coarse)').matches,
+            zoomHidden: getComputedStyle(document.querySelector(
+              '.leaflet-control-zoom')).display === 'none',
+            bottomInset: parseFloat(peersPanel.style.bottom),
+            expectedInset: Math.max(12, ...controls.map(r =>
+              innerHeight - r.top + 8)), resizeEvents: __inputResizeCount};
+        }""")
+        detail = {"context": name, "stage": stage, **metric}
+        details.append(detail)
+        if (metric["width"] != width or metric["height"] != height or
+            metric["coarse"] != coarse or metric["zoomHidden"] != coarse or
+            metric["resizeEvents"] != 0 or
+            abs(metric["bottomInset"] - metric["expectedInset"]) > 1):
+          failures.append(detail)
+        page.evaluate("document.querySelector('.hud').classList.add('panel-hidden')")
+        page.screenshot(path=str(args.output / f"{stage}.png"))
+        page.evaluate("document.querySelector('.hud').classList.remove('panel-hidden')")
     if name == "touch-412":
       def panel_metrics(stage):
         metric = page.evaluate("""() => {

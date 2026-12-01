@@ -239,6 +239,13 @@ Route rendering notes:
 - In dev mode (`PROD_MODE=false`), route lines are clickable and log hop-by-hop debug details to the browser console (PR #14).
 - Show Hops displays plain prefix values (`Prefix: AB` / `Prefix: ABCD` / `Prefix: ABCDEF`) from decoded path data and now uses backend `point_ids` for hop ordering.
 
+Tool-panel layout measures visible bottom controls so panels clear both map
+credits and zoom buttons. The narrow-touch media query also has a change
+listener: switching primary input capability schedules layout on the next
+animation frame, after CSS updates control visibility. This does not require a
+viewport resize or page reload. Both modern and legacy media-query listener APIs
+are supported; the existing resize and attribution observers remain active.
+
 ### styles.css (Styling)
 
 CSS organized by component:

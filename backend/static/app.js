@@ -8140,6 +8140,16 @@ if (attributionContainer && typeof ResizeObserver === 'function') {
   const attributionResizeObserver = new ResizeObserver(() => layoutSidePanels());
   attributionResizeObserver.observe(attributionContainer);
 }
+// Input capability can change without a resize (e.g. remote debugging).
+const touchPanelLayoutQuery = window.matchMedia(
+  '(max-width: 900px) and (pointer: coarse)'
+);
+const relayoutForInputChange = () => requestAnimationFrame(layoutSidePanels);
+if (typeof touchPanelLayoutQuery.addEventListener === 'function') {
+  touchPanelLayoutQuery.addEventListener('change', relayoutForInputChange);
+} else if (typeof touchPanelLayoutQuery.addListener === 'function') {
+  touchPanelLayoutQuery.addListener(relayoutForInputChange);
+}
 window.addEventListener('resize', () => {
   positionRouteNodeFilterResults();
   layoutSidePanels();

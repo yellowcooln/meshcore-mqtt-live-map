@@ -109,8 +109,12 @@ The check uses production markup, scripts, and CSS with synthetic peer rows and
 mocked map-provider responses. It checks mouse and touch-emulated contexts,
 including narrow/desktop widths, portrait/landscape and the touch breakpoint,
 across standard, dark and satellite layers. It saves screenshots and geometry,
-checks zoom visibility, panel/credit clearance and touch zoom interactions. It
-does not verify real provider rendering, live MQTT traffic, or physical
+checks zoom visibility, panel/credit clearance and touch zoom interactions. At a
+fixed viewport it also changes mouse/touch input capability with panels already
+open and checks reclaimed/restored clearance without a reload, resize event or
+manual layout call. The Node regression exercises the registered modern and
+legacy media-query listeners against the actual panel-layout function.
+It does not verify real provider rendering, live MQTT traffic, or physical
 Windows/mobile browsers. Keep generated evidence outside the repository when
 preparing commits.
 
