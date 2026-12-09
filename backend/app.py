@@ -25,6 +25,7 @@ from fastapi import (
   Query,
 )
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from urllib.parse import (
   urlencode,
@@ -77,6 +78,7 @@ from history import (
   _route_history_saver,
 )
 from backup import _backup_loop
+from beacon import resolve_node_url
 from weather import create_weather_router
 from turnstile import TurnstileVerifier
 from los import (
@@ -174,6 +176,8 @@ from config import (
   CUSTOM_LINK_URL,
   PACKET_ANALYZER_URL,
   CORESCOPE_URL,
+  BEACON_URL,
+  BEACON_API_URL,
   QR_CODE_BUTTON_ENABLED,
   GIT_CHECK_ENABLED,
   GIT_CHECK_FETCH,
@@ -3105,6 +3109,16 @@ def _check_turnstile_auth(request: Request) -> bool:
 # =========================
 # FastAPI routes
 # =========================
+@app.get("/beacon/node/{public_key}")
+async def beacon_node_link(request: Request, public_key: str):
+  # This is browser navigation, with the same session gate as the map.
+  if not _check_turnstile_auth(request):
+    raise HTTPException(401, "verification_required")
+  target = await resolve_node_url(public_key, BEACON_URL, BEACON_API_URL)
+  return RedirectResponse(
+    target, status_code=302, headers={"Cache-Control": "no-store"})
+
+
 def _markdown_to_policy_html(markdown_text: str) -> str:
   lines = markdown_text.splitlines()
   output: List[str] = []
@@ -3252,6 +3266,8 @@ def root(request: Request):
       PACKET_ANALYZER_URL,
     "CORESCOPE_URL":
       CORESCOPE_URL,
+    "BEACON_URL":
+      BEACON_URL,
     "QR_CODE_BUTTON_ENABLED":
       str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION":
@@ -3728,6 +3744,7 @@ def map_page(request: Request):
     "CUSTOM_LINK_URL": CUSTOM_LINK_URL,
     "PACKET_ANALYZER_URL": PACKET_ANALYZER_URL,
     "CORESCOPE_URL": CORESCOPE_URL,
+    "BEACON_URL": BEACON_URL,
     "QR_CODE_BUTTON_ENABLED": str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION": APP_VERSION,
     "ASSET_VERSION": ASSET_VERSION,

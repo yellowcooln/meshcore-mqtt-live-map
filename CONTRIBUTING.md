@@ -33,6 +33,8 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Turnstile only activates when `PROD_MODE=true`; if you are testing Turnstile,
   set `PROD_MODE=true` plus the `TURNSTILE_*` env vars.
 - If `COVERAGE_API_URL` is blank, confirm the Coverage button is hidden.
+- Analyzer navigation: run `tests/test_beacon_links.py` and `tests/test_frontend_beacon_links.py` for Beacon, CoreScope/legacy precedence, disabled defaults, exact identity lookup, bounded failures, root/subpath rendering, and real browser-session authorization. Use an owned Beacon only for bounded read-only smoke tests.
+- Permalinks: run `tests/test_frontend_node_links.py`; popup links must contain only `node`, while the separate Share action retains view settings. Verify late-arriving target focus and saved role-filter preservation in the browser. Refresh the PWA generation after frontend changes and include the previous current cache in its regression.
 - If `MAP_BOUNDARY_MODE=polygon`, verify `MAP_BOUNDARY_FILE` exists and that the polygon overlay/filter matches the file contents.
 - Weather panel check:
   - `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true` keeps radar clipped to country bounds.

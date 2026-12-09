@@ -346,6 +346,7 @@ WebSocket broadcast to all clients
 | `GET /snapshot` | Token | Full state dump |
 | `GET /stats` | No | Message counters |
 | `GET /api/nodes` | Token | Node list (flat or nested) |
+| `GET /beacon/node/{public_key}` | Map browser session | Exact-key Beacon lookup and redirect to its node UUID |
 | `GET /peers/{id}` | Token | Inbound/outbound neighbors |
 | `GET /preview.png` | No | Social preview image (map tiles + device dots) |
 | `GET /los` | No | Line of sight calculation |
@@ -360,6 +361,16 @@ WebSocket broadcast to all clients
 - `updated_since` automatically enables delta filtering.
 - `format=nested` returns wrapped payload (`data: { nodes: [...] }`).
 - `mode=full` (or `all`/`snapshot`) forces full snapshots.
+
+Optional analyzer navigation stays outside MQTT and broadcast processing.
+`BEACON_URL` selects Beacon over CoreScope in the existing Route Details links;
+the legacy packet URL override remains highest priority for hashes. Packet
+navigation is direct. `backend/beacon.py` resolves full node keys on click using
+the server-only API base (or public base plus `/api/v1`), validates the returned
+key/UUID, and redirects only to the configured public Beacon site. Four
+non-waiting admission slots, a five-second total deadline and a 64 KiB response
+limit bound upstream work. No map credentials are forwarded, upstream redirects
+are not followed, and there is no background inventory synchronization.
 
 ---
 

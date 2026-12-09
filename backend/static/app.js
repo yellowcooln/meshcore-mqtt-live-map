@@ -496,6 +496,7 @@ const customLinkUrl = cleanConfigValue(config.customLinkUrl);
 const packetAnalyzerUrl = cleanConfigValue(config.packetAnalyzerUrl);
 const coreScopeUrl = cleanConfigValue(config.corescopeUrl) ||
   newEnglandCoreScopeFallback();
+const beaconUrl = cleanConfigValue(config.beaconUrl);
 const coverageEnabled = Boolean(coverageApiUrl);
 const coverageLayer = L.layerGroup();
 let coverageVisible = false;
@@ -2918,6 +2919,44 @@ function buildCoreScopeLink(kind, value) {
   return `${base}/#/packets/${encoded}`;
 }
 
+function normalizeBeaconBaseUrl() {
+  try {
+    const value = cleanConfigValue(beaconUrl);
+    if (!value) return null;
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) ||
+        url.username || url.password || url.hash) return null;
+    url.pathname = url.pathname.replace(/\/+$/, '') + '/';
+    ['tab', 'node', 'hash', 'analyze', 'observation', 'path', 'view',
+      'observer', 'observerId', 'statsTab', 'route', 'routeIata']
+      .forEach(name => url.searchParams.delete(name));
+    return url;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function buildBeaconLink(kind, value) {
+  const url = normalizeBeaconBaseUrl();
+  const target = String(value || '').trim().toLowerCase();
+  if (!url || !target) return '';
+  if (kind === 'node') {
+    return /^[0-9a-f]{64}$/.test(target)
+      ? apiPath(`/beacon/node/${target}`) : '';
+  }
+  if (kind !== 'packet' || !/^(?:[0-9a-f]{2})+$/.test(target)) return '';
+  url.searchParams.set('tab', 'Packets');
+  url.searchParams.set('hash', target);
+  url.searchParams.set('analyze', '1');
+  return url.toString();
+}
+
+function buildAnalyzerLink(kind, value) {
+  const beaconLink = buildBeaconLink(kind, value);
+  if (beaconLink) return { url: beaconLink, name: 'Beacon' };
+  return { url: buildCoreScopeLink(kind, value), name: 'CoreScope' };
+}
+
 function showRouteDetails(meta) {
   if (!meta || !routeMatchesByteFilter(meta) || !routeMatchesNodeFilter(meta)) {
     hideRouteDetailsPanel();
@@ -2941,12 +2980,12 @@ function showRouteDetails(meta) {
     const routeLabel = routeHash || 'unknown';
     routeDetailsTitle.innerHTML = '';
     routeDetailsTitle.append(document.createTextNode('Route: '));
-    const coreScopePacketUrl = buildCoreScopeLink('packet', routeHash);
-    if ((packetAnalyzerUrl || coreScopePacketUrl) && routeHash) {
+    const analyzerPacketUrl = buildAnalyzerLink('packet', routeHash).url;
+    if ((packetAnalyzerUrl || analyzerPacketUrl) && routeHash) {
       const link = document.createElement('a');
       link.href = packetAnalyzerUrl
         ? `${packetAnalyzerUrl}${encodeURIComponent(routeHash)}`
-        : coreScopePacketUrl;
+        : analyzerPacketUrl;
       link.target = '_blank';
       link.rel = 'noopener';
       link.className = 'route-hash-link';
@@ -3031,9 +3070,9 @@ function showRouteDetails(meta) {
       const safeBadgeStyle = escapeHtmlAttr(badgeStyle);
       const safeBadgeContent = escapeHtml(badgeContent);
       const safeParamName = escapeHtml(paramName);
-      const nodeLink = buildCoreScopeLink('node', pt.point_id);
-      const nameHtml = nodeLink
-        ? `<a class="hop-node-link" href="${escapeHtmlAttr(nodeLink)}" target="_blank" rel="noopener" title="Open ${escapeHtmlAttr(paramName)} in CoreScope">${safeParamName}</a>`
+      const nodeLink = buildAnalyzerLink('node', pt.point_id);
+      const nameHtml = nodeLink.url
+        ? `<a class="hop-node-link" href="${escapeHtmlAttr(nodeLink.url)}" target="_blank" rel="noopener" title="Open ${escapeHtmlAttr(paramName)} in ${nodeLink.name}">${safeParamName}</a>`
         : safeParamName;
       const safeMetaInfo = escapeHtml(metaInfo);
 
@@ -3501,6 +3540,13 @@ function tryFocusLinkedDevice() {
   linkedDeviceFocusDone = true;
   if (!nodesVisible) {
     setNodesVisible(true);
+  }
+  const role = resolveRole(deviceData.get(id));
+  if (!visibleRoles.has(role)) {
+    // Reveal this visit's target without rewriting saved role preferences.
+    visibleRoles.add(role);
+    updateRoleFilterUi();
+    refreshViewportLayers();
   }
   focusDevice(id, { fromLink: true });
   return true;
@@ -7863,16 +7909,12 @@ function buildMapShareUrl(options = {}) {
   return url.toString();
 }
 
-function buildDeviceLink(id, d) {
-  const marker = markers.get(id);
-  const markerLatLng = marker && marker.getLatLng ? marker.getLatLng() : null;
-  const lat = markerLatLng ? markerLatLng.lat : Number(d && d.lat);
-  const lon = markerLatLng ? markerLatLng.lng : Number(d && d.lon);
-  return buildMapShareUrl({
-    center: { lat, lon },
-    zoom: Math.max(map.getZoom(), 13),
-    deviceId: id
-  });
+function buildDeviceLink(id) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('node', id);
+  return url.toString();
 }
 
 async function copyTextWithFallback(text, promptLabel) {
@@ -7897,8 +7939,7 @@ async function copyNodeLink(ev) {
   if (!btn || !id) return;
   ev.preventDefault();
   ev.stopPropagation();
-  const d = deviceData.get(id);
-  const link = buildDeviceLink(id, d);
+  const link = buildDeviceLink(id);
   const original = btn.textContent || 'Copy link';
   const copied = await copyTextWithFallback(link, 'Copy node link:');
   btn.textContent = copied ? 'Copied' : original;

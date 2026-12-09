@@ -207,6 +207,8 @@ SITE_FEED_NOTE = os.getenv("SITE_FEED_NOTE", "")
 CUSTOM_LINK_URL = os.getenv("CUSTOM_LINK_URL", "").strip()
 PACKET_ANALYZER_URL = os.getenv("PACKET_ANALYZER_URL", "").strip()
 CORESCOPE_URL = os.getenv("CORESCOPE_URL", "").strip()
+BEACON_URL = os.getenv("BEACON_URL", "").strip()
+BEACON_API_URL = os.getenv("BEACON_API_URL", "").strip()
 QR_CODE_BUTTON_ENABLED = (
   os.getenv("QR_CODE_BUTTON_ENABLED", "false").lower() == "true"
 )

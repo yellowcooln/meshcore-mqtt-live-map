@@ -26,6 +26,7 @@ def _run_popup_case(case, refresh=None):
     _function(source, "clearLinkedDeviceParams", "buildMapShareUrl"),
     _function(source, "buildMapShareUrl", "buildDeviceLink"),
     _function(source, "buildDeviceLink", "copyTextWithFallback"),
+    _function(source, "normalizeLinkedDeviceTarget", "getLastSeenTs"),
     "async " + _function(source, "copyNodeLink", "setBaseLayer").split(
       "const shareToggle =", 1)[0],
   ])
@@ -164,11 +165,9 @@ def test_open_marker_popup_copies_its_node_after_content_refresh(refresh):
   assert.equal(url.searchParams.get('node'), nodeB.device_id);
   assert.equal(url.searchParams.has('repeater'), false);
   assert.equal(url.pathname, '/socal/map');
-  assert.equal(url.searchParams.get('zoom'), '13');
-  assert.equal(url.searchParams.get('lat'),
-    __REFRESH__ === 'upsert' ? '35.60000' : '35.30000');
-  assert.equal(url.searchParams.get('lon'),
-    __REFRESH__ === 'upsert' ? '-119.70000' : '-119.40000');
+  assert.deepEqual([...url.searchParams], [['node', nodeB.device_id]],
+    'node permalinks must not copy auth, coordinates or map preferences');
+  assert.equal(url.hash, '');
   console.log(JSON.stringify({copies: copies.length, node: url.searchParams.get('node')}));
 })().catch(error => {console.error(error); process.exitCode = 1;});
 """
@@ -207,3 +206,62 @@ assert.equal(popupBuilds[1].mqtt_status_value, 'offline');
 console.log(JSON.stringify({builds: popupBuilds.length}));
 """
   assert _run_popup_case(case)["builds"] == 2
+
+
+def test_node_only_permalink_keeps_path_but_not_view_state_or_fragment():
+  case = r"""
+const key = 'AB'.repeat(32);
+for (const path of ['/', '/map', '/socal/', '/socal/map']) {
+  window.location.href = 'https://example.test' + path +
+    '?node=old&repeater=old&device=old&device_id=old&public_key=old&pubkey=old' +
+    '&auth=private&token=private&access_token=private&layer=dark&lat=1&lon=2' +
+    '&zoom=16&nodes=off&roles=companion&route_nodes=old#old-fragment';
+  const url = new URL(buildDeviceLink(key));
+  assert.equal(url.origin, 'https://example.test');
+  assert.equal(url.pathname, path);
+  assert.equal(url.hash, '');
+  assert.deepEqual([...url.searchParams], [['node', key]]);
+}
+console.log(JSON.stringify({paths: 4}));
+"""
+  assert _run_popup_case(case)["paths"] == 4
+
+
+def test_full_map_share_still_includes_the_current_view_settings():
+  # Characterization: this existing action is intentionally not shortened.
+  case = r"""
+const url = new URL(buildMapShareUrl());
+assert.equal(url.pathname, '/socal/map');
+assert.equal(url.searchParams.has('node'), false);
+assert.equal(url.searchParams.has('repeater'), false);
+for (const [key, value] of Object.entries({lat: '0.00000', lon: '0.00000',
+  zoom: '9', layer: 'dark', heat: 'off', history: 'off', units: 'mi',
+  history_bytes: 'all', route_bytes: 'all', roles: 'repeater'})) {
+  assert.equal(url.searchParams.get(key), value, key);
+}
+console.log(JSON.stringify({view: true}));
+"""
+  assert _run_popup_case(case)["view"] is True
+
+
+def test_node_only_link_reveals_its_role_without_changing_saved_preferences():
+  case = r"""
+const linkedDeviceTarget = nodeB.device_id;
+let linkedDeviceFocusDone = false;
+visibleRoles.delete('repeater');
+let updates = 0, focused = null;
+const updateRoleFilterUi = () => {updates++;};
+const focusDevice = id => {focused = id;};
+upsertDevice(nodeB);
+assert.equal(tryFocusLinkedDevice(), true);
+assert.equal(focused, nodeB.device_id);
+assert.equal(visibleRoles.has('repeater'), true,
+  'a node-only link must reveal the target even if its role was hidden');
+assert.equal(visibleRoles.has('companion'), false,
+  'unrelated role choices remain unchanged');
+assert.equal(updates, 1);
+assert.equal(tryFocusLinkedDevice(), false, 'link focuses only once');
+// No Web Storage exists here: changing saved preferences would throw.
+console.log(JSON.stringify({focused: true}));
+"""
+  assert _run_popup_case(case)["focused"] is True

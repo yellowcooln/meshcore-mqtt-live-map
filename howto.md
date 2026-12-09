@@ -267,7 +267,63 @@ Notes:
 - the default compose setup mounts `./backup:/backup`
 - live state stays under `/data`; backups stay under `/backup`
 
-Optional packet analyzer link base (used for Route Details hashes):
+### Beacon and CoreScope links
+
+Analyzer integration is display/navigation only: it does not change MQTT
+ingest, node retention, route resolution, or history. Both integrations are
+optional and `BEACON_URL` defaults to blank. To select Beacon, set the public
+web URL in the deployment's `.env`:
+
+```env
+BEACON_URL=https://beacon.example.org/
+# Optional server-only API base; normally leave blank.
+BEACON_API_URL=
+```
+
+Use an absolute `http://` or `https://` URL without credentials or a fragment.
+Trailing slashes are accepted. A deployment subpath is preserved. Quote values
+containing query parameters, for example
+`BEACON_URL="https://beacon.example.org/?iata=BOS"`, to retain region context.
+Use the uppercase environment names exactly as shown.
+
+- Packet hashes in Route Details open `?tab=Packets&hash=<hash>&analyze=1`.
+- Hop names use the full public key to resolve Beacon's instance-local UUID,
+  then open `?tab=Nodes&node=<uuid>`. No prefix/name guessing is used.
+- The map makes one read-only lookup only when a hop link is opened, not during
+  packet processing or map loading. Lookups have a five-second total deadline,
+  a 64 KiB response limit, and four concurrent slots per process.
+- By default, lookup uses the public base path plus `/api/v1`, without the
+  public URL's query. If an edge challenge blocks server-side requests, set
+  `BEACON_API_URL` to an operator-controlled reachable API base, such as
+  `http://beacon.internal:8080/api/v1`. This address stays server-side; the
+  visitor is still redirected to `BEACON_URL`. Do not disable site protection.
+- Lookup requests do not forward map cookies or authentication headers and do
+  not follow upstream redirects. An unavailable API or missing node returns
+  an explicit error instead of linking to another node.
+- The node-navigation endpoint uses the map's browser Turnstile session when
+  protection is enabled. This does not alter protected API-token rules.
+- With both providers configured, valid Beacon links take precedence over
+  CoreScope. A nonblank legacy `PACKET_ANALYZER_URL` still overrides packet
+  links only. Clearing `BEACON_URL` retains the existing CoreScope behavior.
+
+After changing `.env`, rebuild if using a source checkout, then recreate the
+service so the new environment is loaded:
+
+```sh
+# Source installations only:
+docker compose build meshmap
+# Source or prebuilt-image installations:
+docker compose up -d --no-build --pull never --force-recreate meshmap
+```
+
+Node popups now copy only the current map origin/path and
+`?node=<full-public-key>`. The target is focused when its data arrives, using
+the recipient's own view preferences. A hidden target role is revealed for
+that visit without rewriting saved role filters. The separate Share button
+still includes view coordinates, zoom, layers, filters, and toggles. Existing
+long links and supported node-query aliases remain accepted.
+
+Other optional analyzer and map controls:
 
 ```env
 PACKET_ANALYZER_URL=

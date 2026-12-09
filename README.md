@@ -150,11 +150,31 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 | `ROUTE_HISTORY_ENABLED`, `ROUTE_HISTORY_HOURS` | Route-history visibility and retention. Peers remain independent. |
 | `COVERAGE_API_URL`, `COVERAGE_API_KEY`, `COVERAGE_API_KEYS` | Optional coverage integration and MeshMapper keys. |
 | `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional weather layers. |
+| `BEACON_URL`, `BEACON_API_URL`, `CORESCOPE_URL` | Optional packet/node analyzer links. Beacon's API override is server-only. |
 | `BACKUP_ENABLED`, `BACKUP_INTERVAL_SECONDS`, `BACKUP_RETENTION_DAYS` | Automatic state backups; disabled in the template. |
 
 Dark maps use keyless OpenFreeMap. CARTO is optional for satellite labels and server-generated dark social previews, not a prerequisite for the interactive dark map. See [optional CARTO configuration](./howto.md#optional-carto-key-for-satellite-labels-and-dark-previews).
 
 **Production authentication:** Turnstile is active only with `PROD_MODE=true`. Its browser authentication covers map/WebSocket sessions; protected API endpoints still require `PROD_TOKEN`. A browser verification cookie is not an API credential. See [production access](./docs.md#production-token).
+
+### Beacon and CoreScope links
+
+Analyzer links are optional. To use Beacon, add this to `.env`:
+
+```env
+BEACON_URL=https://beacon.example.org/
+```
+
+Route Details packet hashes open Beacon's packet analyzer, and hop names open
+its node details. A configured Beacon takes precedence over CoreScope;
+`PACKET_ANALYZER_URL` still overrides packet links only. Leave `BEACON_URL`
+blank to retain existing CoreScope behavior. See the
+[analyzer setup guide](./howto.md#beacon-and-corescope-links) for the optional
+server-only `BEACON_API_URL`, protected instances, and applying changes.
+
+Node popups copy compact `?node=<full-public-key>` permalinks, without the
+sender's map preferences or authentication parameters. The separate Share
+button still copies the complete current view.
 
 ## Updates and persistence
 

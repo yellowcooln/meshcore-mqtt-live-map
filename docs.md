@@ -182,8 +182,10 @@ cache-first/offline-capable after the new worker takes control.
 ## Env Notes (Recent Additions)
 - `CUSTOM_LINK_URL` adds a HUD link button; blank hides it.
 - `APP_BASE_PATH` lets the map live under a public subpath such as `/livemap`; when blank, the app behaves as a normal root-hosted site.
-- `PACKET_ANALYZER_URL` adds a legacy external link on Route Details hashes; leave it blank when using `CORESCOPE_URL`.
+- `PACKET_ANALYZER_URL` adds a legacy external link on Route Details hashes; leave it blank when using `CORESCOPE_URL` or `BEACON_URL`.
 - `CORESCOPE_URL` adds CoreScope links in Route Details. Set it to a CoreScope site root such as `https://analyzer.newenglandme.sh`; route hashes use `#/packets/<hash>` when no packet analyzer URL is set, and hop names link to `#/nodes/<pubkey>`.
+- `BEACON_URL` optionally selects Beacon in the same Route Details locations, taking precedence over CoreScope while preserving the explicit legacy packet-link override. Packets open `?tab=Packets&hash=<hash>&analyze=1`; hop names resolve a full public key before opening `?tab=Nodes&node=<uuid>`. See [setup](./howto.md#beacon-and-corescope-links).
+- `BEACON_API_URL` is an optional server-only API base, defaulting to the public Beacon base path plus `/api/v1`. It supports operator-controlled origins behind public edge challenges without exposing the private address to visitors or forwarding map credentials.
 - `QR_CODE_BUTTON_ENABLED` shows a `Generate QR Code` button in node popups; it opens a theme-aware MeshCore-compatible contact QR modal and defaults to `false`.
 - `PEERS_DEFAULT_LIMIT` controls the default number of peers returned by `/peers/{device_id}` when no `?limit=` is passed; default `8`.
 - `PEERS_DEFAULT_OPEN` controls whether the Peers tool starts active on page load; default `false`.
@@ -309,6 +311,7 @@ cache-first/offline-capable after the new worker takes control.
 - Route lines prefer known neighbor pairs (including overrides) before falling back to closest-hop selection.
 - Clicking the HUD logo hides/shows the left panel while tool panels stay open.
 - Share button copies a URL with the current view + toggles (including HUD visibility).
+- Popup Copy repeater/node link copies only the current origin/path and `?node=<full-public-key>`, removing all other query parameters and fragments. It does not copy view settings or authentication parameters. The recipient's target role is shown for that visit without changing saved role preferences.
 - Direct node links can target a specific node/repeater with `node`, `repeater`, `device`, `device_id`, `public_key`, or `pubkey` in the URL.
 - Optional custom HUD link appears when `CUSTOM_LINK_URL` is set.
 - Update banner shows when `GIT_CHECK_ENABLED=true` and the repo is behind; users can dismiss it per remote SHA.
@@ -466,8 +469,10 @@ Site metadata (page title + embeds):
 - `SITE_ICON`
 - `SITE_FEED_NOTE`
 - `CUSTOM_LINK_URL` (optional extra HUD link; hidden when blank)
-- `PACKET_ANALYZER_URL` (optional legacy analyzer base URL for Route Details hashes; leave blank when using `CORESCOPE_URL`)
+- `PACKET_ANALYZER_URL` (optional legacy analyzer base URL for Route Details hashes; leave blank when using `CORESCOPE_URL` or `BEACON_URL`)
 - `CORESCOPE_URL` (optional CoreScope base URL; e.g. `https://analyzer.newenglandme.sh`; Route Details hashes link to `#/packets/<hash>` when `PACKET_ANALYZER_URL` is blank, and hop names link to `#/nodes/<pubkey>`)
+- `BEACON_URL` (optional public Beacon web base; default blank/off; takes precedence over CoreScope for packet/hop links; preserves deployment subpaths and region query context)
+- `BEACON_API_URL` (optional server-only Beacon API base including `/api/v1`; default is the public Beacon base path plus `/api/v1`, with its query removed; used only for on-click exact-key node lookup)
 - `QR_CODE_BUTTON_ENABLED` (show a `Generate QR Code` button in node popups that opens a theme-aware MeshCore-compatible contact QR modal; default `false`)
 - `PEERS_DEFAULT_LIMIT` (optional default number of incoming/outgoing peers returned by `/peers/{device_id}`; default `8`)
 - `PEERS_DEFAULT_OPEN` (optional `true`/`false`; opens the Peers tool active on page load when `true`; default `false`)
@@ -637,6 +642,12 @@ https://your-host/api/nodes?token=YOUR_TOKEN&mode=full
 
 Each node includes:
 `public_key`, `name`, `device_role` (1/2/3), `last_seen` (ISO), `timestamp` (epoch), and `location` with `latitude`/`longitude`.
+
+Beacon browser navigation (not a data API):
+- `GET /beacon/node/{public_key}` accepts a complete 64-hex key and returns a `302` to the configured Beacon node page after exact-key resolution.
+- Uses the same Turnstile browser session as the map when enabled; it does not accept a browser cookie as a general API credential.
+- Returns `400` for invalid keys, `404` for an unknown Beacon node, `401` for a missing/expired map session, `503` for disabled/misconfigured/busy lookup, and `502` for an unavailable or invalid upstream response. It does not redirect failed lookups to guessed identities.
+- The endpoint is prefixed by `APP_BASE_PATH` like other map routes. Successful redirects are `Cache-Control: no-store`; the API origin and map credentials are not sent to the redirect target.
 
 Peer summary:
 - `GET /peers/{device_id}?token=YOUR_TOKEN`

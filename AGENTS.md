@@ -7,6 +7,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - `backend/config.py` centralizes env configuration.
 - `backend/state.py` holds shared in-memory state + dataclasses.
 - `backend/decoder.py` contains payload parsing, multibyte MeshCore decoding, and route helpers.
+- `backend/beacon.py` performs bounded on-click full-key lookups for optional Beacon node links; `BEACON_API_URL` stays server-side.
 - `backend/los.py` contains LOS math + elevation fetch helpers.
 - `backend/history.py` handles 24h route history persistence/cleanup.
 - `backend/static/index.html` is the HTML shell + template placeholders.
@@ -77,6 +78,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
   `AUTO_NEIGHBOR_ACTIVE_DAYS`, `AUTO_NEIGHBOR_MIN_EDGE_COUNT`, and
   `AUTO_NEIGHBOR_REFRESH_SECONDS`.
 - Optional custom HUD link appears when `CUSTOM_LINK_URL` is set.
+- `BEACON_URL` selects Beacon for Route Details packet/hop links ahead of CoreScope; the explicit legacy packet-analyzer URL still overrides hashes. Blank keeps existing behavior. See the setup guide before configuring a protected instance's API origin.
 - Update banner uses `GIT_CHECK_ENABLED` (compare local vs upstream) with `GIT_CHECK_PATH` pointing at a git repo.
 - `GIT_CHECK_FETCH` controls whether the server fetches before comparing; `GIT_CHECK_INTERVAL_SECONDS` sets the recheck interval.
 - Route history modes default to `path` via `ROUTE_HISTORY_ALLOWED_MODES`.
@@ -136,6 +138,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - Clicking the logo toggles the left HUD panel while LOS/Propagation panels remain open.
 - Node popups do not auto-pan; dragging the map won’t snap back to keep a popup in view.
 - Node popups let users click the short key under the node name to copy the full public key, copy a direct node/repeater map link, and can optionally show a MeshCore-compatible contact QR modal for that node with the node name plus a clickable truncated key that still copies the full public key.
+- Popup map links contain only `node=<full-key>` at the current origin/path. Share remains the full-view link. Node-link focus can reveal the target's role for the current visit without persisting that role override.
 - MQTT disconnect handler tolerates extra Paho args so the loop doesn’t crash; reconnects resume ingest.
 - Share button copies a URL with `lat`, `lon`, `zoom`, `layer`, `history`, `heat`, `coverage`, `weather`, `labels`, `nodes`, `legend`, `menu`, `units`, `history_filter`, `route_bytes`, and `history_bytes` params.
 - Route display can now be filtered from the HUD by path-hash byte width (`All`, `1-byte`, `2-byte`, `3-byte`, or checkbox combinations), and the same filter applies to route lines, hop markers, and Route Details.
