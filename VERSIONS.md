@@ -1,5 +1,10 @@
 # Versions
 
+## v1.10.5 (12-09-2026)
+- Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.
+- Shortened popup Copy repeater/node links to the map path plus `node=<full-public-key>`, without copying view settings or authentication parameters. Share still captures the full view, existing long links remain valid, and linked nodes can reveal their hidden role for the visit without changing saved role filters.
+- Added regression coverage for analyzer configuration, exact-key lookup failures, browser sessions, copied-link lifecycle and linked-node focus; refreshed the PWA cache for the new link behavior.
+
 ## v1.10.0 (11-16-2026)
 - Reduced large-map processing overhead by updating only the affected peer-history buckets for each route and moving global expiry into bounded background maintenance. Peer counts remain available with Route History disabled.
 - Reduced state-snapshot copying and moved state/history file writes off the event loop with serialized ownership. Changes arriving during saves remain pending, history appends cannot race compaction, and graceful shutdown flushes processed state and retained history work.
