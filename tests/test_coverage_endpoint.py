@@ -96,6 +96,7 @@ def clear_coverage_cache():
   app.coverage_cache["source"] = None
   app.coverage_cache["region"] = None
   app.coverage_cache["generated_at"] = None
+  app.coverage_cache["request_context"] = None
   yield
   app.coverage_cache["provider"] = None
   app.coverage_cache["data"] = None
@@ -105,6 +106,7 @@ def clear_coverage_cache():
   app.coverage_cache["source"] = None
   app.coverage_cache["region"] = None
   app.coverage_cache["generated_at"] = None
+  app.coverage_cache["request_context"] = None
   app.coverage_key_cooldowns.clear()
   app.coverage_key_snapshots.clear()
   app.coverage_legacy_data.clear()
@@ -232,7 +234,9 @@ def test_meshmapper_domain_uses_coverage_php_with_key(monkeypatch):
   assert result == payload["grid_squares"]
   assert provider == "meshmapper"
   assert meta.get("region") is None
-  assert dummy.last_url == "https://meshmapper.net/coverage.php?key=abc123"
+  assert dummy.last_url == (
+    "https://meshmapper.net/coverage.php?key=abc123&f_days=30"
+  )
 
 
 def test_meshmapper_fetch_does_not_log_api_key(monkeypatch, capsys):
@@ -262,7 +266,9 @@ def test_meshmapper_full_url_preserves_existing_key(monkeypatch):
   assert result == []
   assert provider == "meshmapper"
   assert meta["provider"] == "meshmapper"
-  assert dummy.last_url == "https://meshmapper.net/coverage.php?key=from-url"
+  assert dummy.last_url == (
+    "https://meshmapper.net/coverage.php?key=from-url&f_days=30"
+  )
 
 
 def test_meshmapper_sync_writes_local_cache_file(monkeypatch, tmp_path):
@@ -324,8 +330,8 @@ def test_meshmapper_multi_key_sync_merges_and_deduplicates(monkeypatch, tmp_path
 
   assert result is True
   assert client.urls == [
-    "https://meshmapper.net/coverage.php?key=first-key",
-    "https://meshmapper.net/coverage.php?key=second-key",
+    "https://meshmapper.net/coverage.php?key=first-key&f_days=30",
+    "https://meshmapper.net/coverage.php?key=second-key&f_days=30",
   ]
   assert app.coverage_cache["source"] == "meshmapper_multi_key_sync"
   assert app.coverage_cache["region"] is None
@@ -347,6 +353,8 @@ def test_meshmapper_multi_key_sync_retains_cached_key_on_partial_failure(
     {"grid_id": "first-cached", "timestamp": 100},
     {"grid_id": "second-old", "timestamp": 100},
   ]
+  # This is a valid current-window snapshot, not an unmigrated all-time file.
+  app.coverage_cache["request_context"] = app._meshmapper_cache_context()
   client = _SequenceClient([
     _DummyResponse({
       "success": False,
@@ -428,6 +436,7 @@ def test_meshmapper_get_coverage_reads_local_cache_file_without_upstream(monkeyp
   monkeypatch.setattr(app.time, "time", lambda: now["value"])
   payload = {
     "provider": "meshmapper",
+    "request_context": app._meshmapper_cache_context(),
     "region": "BOS",
     "generated_at": 1700000100.0,
     "fetched_at": 1000.0,
@@ -442,7 +451,7 @@ def test_meshmapper_get_coverage_reads_local_cache_file_without_upstream(monkeyp
       {
         "grid_id": "1_3",
         "bounds": {"south": 1, "west": 2, "north": 3, "east": 4},
-        "timestamp": now["value"] - (45 * 86400),
+        "timestamp": now["value"] - (25 * 86400),
       },
     ],
   }
@@ -455,8 +464,8 @@ def test_meshmapper_get_coverage_reads_local_cache_file_without_upstream(monkeyp
   first = _json_body(first_response)
   second = _json_body(second_response)
 
-  assert first == [payload["data"][0]]
-  assert second == [payload["data"][0]]
+  assert first == payload["data"]
+  assert second == payload["data"]
   assert client.call_count == 0
   assert app.coverage_cache["source"] == "file"
   assert first_response.headers["X-Coverage-Provider"] == "meshmapper"

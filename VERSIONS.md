@@ -4,6 +4,9 @@
 - Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.
 - Shortened popup Copy repeater/node links to the map path plus `node=<full-public-key>`, without copying view settings or authentication parameters. Share still captures the full view, existing long links remain valid, and linked nodes can reveal their hidden role for the visit without changing saved role filters.
 - Added regression coverage for analyzer configuration, exact-key lookup failures, browser sessions, copied-link lifecycle and linked-node focus; refreshed the PWA cache for the new link behavior.
+- Fixed [issue #139](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/139): apply MeshMapper's coverage observation window before grid aggregation so older dominant pings cannot hide newer coverage. Fractional-day windows use an exact millisecond cutoff; legacy coverage filtering is unchanged.
+- Bound persisted MeshMapper snapshots to their age window, source and keys, preventing incompatible data from being reused after configuration changes or restart. Preserved per-key partial-failure recovery, successful empty updates, deduplication and rate-limit cooldowns; added fresh-process cache and classification regressions.
+- Report unsupported MeshMapper multi-region filter scopes explicitly without silently switching to all-time coverage. Valid filtered data remains available when another key fails, with a warning identifying the configuration problem; documented supported key scopes and cache-upgrade behavior.
 
 ## v1.10.0 (11-16-2026)
 - Reduced large-map processing overhead by updating only the affected peer-history buckets for each route and moving global expiry into bounded background maintenance. Peer counts remain available with Route History disabled.

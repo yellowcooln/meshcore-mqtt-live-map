@@ -473,6 +473,18 @@ def _coverage_request_url(
     query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
     if api_key and (replace_existing_key or not query_items.get("key")):
       query_items["key"] = api_key
+    max_age_days = _meshmapper_age_days()
+    if max_age_days > 0:
+      has_dates = any(
+        key in query_items for key in ("f_days", "f_dstart", "f_dend")
+      )
+      if max_age_days.is_integer() and max_age_days <= 99999 and not has_dates:
+        query_items["f_days"] = str(int(max_age_days))
+      else:
+        cutoff = math.ceil((time.time() - max_age_days * 86400) * 1000)
+        start = query_items.get("f_dstart", "")
+        if not start or (start.isascii() and start.isdecimal()):
+          query_items["f_dstart"] = str(max(cutoff, int(start or 0)))
     return urlunsplit(
       (
         parts.scheme,
@@ -513,6 +525,7 @@ coverage_cache: Dict[str, Any] = {
   "cooldown_until": 0.0,
   "last_error": None,
   "source": None,
+  "request_context": None,
 }
 coverage_key_cooldowns: Dict[str, float] = {}
 coverage_key_snapshots: Dict[str, List[Dict[str, Any]]] = {}
@@ -522,6 +535,53 @@ coverage_legacy_data: List[Dict[str, Any]] = []
 def _is_meshmapper_coverage_url(base_url: str) -> bool:
   parts = urlsplit((base_url or "").strip())
   return (parts.hostname or "").lower() == "meshmapper.net"
+
+
+def _meshmapper_age_days() -> float:
+  try:
+    days = float(COVERAGE_MAX_AGE_DAYS)
+  except (TypeError, ValueError):
+    days = 30.0
+  if not math.isfinite(days):
+    raise HTTPException(status_code=503, detail="coverage_invalid_age_window")
+  return max(0.0, days)
+
+
+def _meshmapper_cache_context() -> str:
+  # Include all request inputs without persisting credentials or secret URLs.
+  settings = {
+    "schema": 1,
+    "url": COVERAGE_API_URL.strip(),
+    "age_days": _meshmapper_age_days(),
+    "keys": _meshmapper_api_keys(),
+  }
+  raw = json.dumps(settings, sort_keys=True, separators=(",", ":"))
+  return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _ensure_meshmapper_cache_context() -> bool:
+  expected = _meshmapper_cache_context()
+  if coverage_cache.get("request_context") == expected:
+    return True
+  coverage_cache.update({
+    "provider": "meshmapper", "data": None, "fetched_at": 0.0,
+    "last_error": None, "source": None, "region": None,
+    "generated_at": None, "request_context": expected,
+  })
+  coverage_key_snapshots.clear()
+  coverage_legacy_data.clear()
+  # Quotas belong to keys, not windows. Do not retry a rate-limited key merely
+  # because its data is no longer usable under the current configuration.
+  now = time.time()
+  retry_times = [
+    coverage_key_cooldowns.get(_coverage_key_id(key), 0.0)
+    for key in _meshmapper_api_keys()
+  ]
+  coverage_cache["cooldown_until"] = (
+    min(retry_times) if retry_times and all(t > now for t in retry_times)
+    else 0.0
+  )
+  return False
 
 
 def _normalize_coverage_response(data: Any) -> Tuple[List[Dict[str, Any]], str]:
@@ -641,6 +701,14 @@ def _filter_coverage_by_age(
   return filtered
 
 
+def _coverage_has_filter_error() -> bool:
+  error = coverage_cache.get("last_error")
+  return isinstance(error, dict) and (
+    error.get("error") == "coverage_filters_not_supported"
+    or bool(error.get("filter_errors"))
+  )
+
+
 def _coverage_response_headers(provider: Optional[str] = None) -> Dict[str, str]:
   headers: Dict[str, str] = {}
   provider_value = str(provider or coverage_cache.get("provider") or "").strip().lower()
@@ -649,6 +717,8 @@ def _coverage_response_headers(provider: Optional[str] = None) -> Dict[str, str]
   region_value = str(coverage_cache.get("region") or "").strip().upper()
   if provider_value == "meshmapper" and region_value:
     headers["X-Coverage-Region"] = region_value
+  if provider_value == "meshmapper" and _coverage_has_filter_error():
+    headers["X-Coverage-Warning"] = "coverage_filters_not_supported"
   return headers
 
 def _update_coverage_cache(
@@ -664,6 +734,9 @@ def _update_coverage_cache(
   coverage_cache["cooldown_until"] = 0.0
   coverage_cache["last_error"] = None
   coverage_cache["source"] = source
+  coverage_cache["request_context"] = (
+    _meshmapper_cache_context() if provider == "meshmapper" else None
+  )
   coverage_cache["region"] = (
     str(meta.get("region")).strip().upper()
     if isinstance(meta, dict) and meta.get("region")
@@ -718,6 +791,7 @@ def _load_coverage_cache_file() -> bool:
   coverage_cache["cooldown_until"] = float(payload.get("cooldown_until") or 0.0)
   coverage_cache["last_error"] = payload.get("last_error")
   coverage_cache["source"] = "file"
+  coverage_cache["request_context"] = payload.get("request_context")
   region = payload.get("region")
   coverage_cache["region"] = (
     str(region).strip().upper() if isinstance(region, str) and region.strip() else None
@@ -747,6 +821,9 @@ def _load_coverage_cache_file() -> bool:
     coverage_legacy_data.extend(raw_legacy_data)
   elif not coverage_key_snapshots and data:
     coverage_legacy_data.extend(data)
+  if _is_meshmapper_coverage_url(COVERAGE_API_URL):
+    if not _ensure_meshmapper_cache_context():
+      return False
   print(
     f"[coverage] Loaded cached coverage file {path} entries={len(data)} fetched_at={int(fetched_at_value) if fetched_at_value > 0 else 0}"
   )
@@ -757,7 +834,10 @@ def _save_coverage_cache_file() -> None:
   path = (COVERAGE_CACHE_FILE or "").strip()
   if not path:
     return
-  if not _coverage_cache_has_data() and not coverage_key_cooldowns:
+  if (
+    not _coverage_cache_has_data() and not coverage_key_cooldowns
+    and not coverage_cache.get("last_error")
+  ):
     return
   payload = {
     "provider": coverage_cache.get("provider") or "meshmapper",
@@ -765,6 +845,7 @@ def _save_coverage_cache_file() -> None:
     "fetched_at": float(coverage_cache.get("fetched_at") or 0.0),
     "cooldown_until": float(coverage_cache.get("cooldown_until") or 0.0),
     "last_error": coverage_cache.get("last_error"),
+    "request_context": coverage_cache.get("request_context"),
     "region": coverage_cache.get("region"),
     "generated_at": coverage_cache.get("generated_at"),
     "key_cooldowns": dict(coverage_key_cooldowns),
@@ -885,6 +966,7 @@ def _coverage_key_id(api_key: str) -> str:
 
 
 async def _sync_meshmapper_coverage_once() -> bool:
+  _ensure_meshmapper_cache_context()
   now = time.time()
   api_keys = _meshmapper_api_keys()
   configured_key_ids = [_coverage_key_id(api_key) for api_key in api_keys]
@@ -898,6 +980,7 @@ async def _sync_meshmapper_coverage_once() -> bool:
   regions: Set[str] = set()
   generated_at: Optional[float] = None
   retry_times: List[float] = []
+  filter_errors: List[Dict[str, Any]] = []
 
   for index, api_key in enumerate(api_keys):
     key_id = _coverage_key_id(api_key)
@@ -924,7 +1007,23 @@ async def _sync_meshmapper_coverage_once() -> bool:
     except httpx.TimeoutException:
       print(f"[coverage] MeshMapper key {index + 1} sync timeout")
     except httpx.HTTPStatusError as exc:
-      if exc.response.status_code == 429:
+      error_code = None
+      if exc.response.status_code == 400:
+        try:
+          payload = exc.response.json()
+        except ValueError:
+          payload = None
+        if isinstance(payload, dict):
+          error_code = payload.get("error")
+      if error_code == "filters_not_supported":
+        filter_errors.append({
+          "key": index + 1, "error": "filters_not_supported",
+        })
+        print(
+          f"[coverage] MeshMapper key {index + 1} does not support filters; "
+          "use a single-region/group key for windowed coverage"
+        )
+      elif exc.response.status_code == 429:
         cooldown_seconds = _meshmapper_rate_limit_seconds(exc.response)
         cooldown_until = now + cooldown_seconds
         coverage_key_cooldowns[key_id] = cooldown_until
@@ -974,10 +1073,13 @@ async def _sync_meshmapper_coverage_once() -> bool:
     )
     failed_keys = len(api_keys) - len(collections)
     if failed_keys:
-      coverage_cache["last_error"] = {
+      partial_error: Dict[str, Any] = {
         "error": "coverage_partial_failure",
         "failed_keys": failed_keys,
       }
+      if filter_errors:
+        partial_error["filter_errors"] = filter_errors
+      coverage_cache["last_error"] = partial_error
     if retry_times:
       coverage_cache["cooldown_until"] = min(retry_times)
     _save_coverage_cache_file()
@@ -986,6 +1088,12 @@ async def _sync_meshmapper_coverage_once() -> bool:
   if retry_times:
     next_retry = min(retry_times)
     coverage_cache["cooldown_until"] = next_retry
+  if filter_errors:
+    coverage_cache["last_error"] = {
+      "error": "coverage_filters_not_supported",
+      "filter_errors": filter_errors,
+    }
+  elif retry_times:
     coverage_cache["last_error"] = {"error": "coverage_api_rate_limited"}
   else:
     coverage_cache["last_error"] = {"error": "coverage_fetch_error"}
@@ -4419,17 +4527,31 @@ async def get_coverage():
     now = time.time()
     is_meshmapper = _is_meshmapper_coverage_url(COVERAGE_API_URL)
     if is_meshmapper:
+      _ensure_meshmapper_cache_context()
       if not _coverage_cache_has_data():
         _load_coverage_cache_file()
       if _coverage_cache_has_data():
         age = int(max(0, now - float(coverage_cache.get("fetched_at") or 0.0)))
         source = coverage_cache.get("source") or "cache"
         cached_data = coverage_cache["data"]
-        filtered = _filter_coverage_by_age(cached_data, now=now)
+        # The snapshot was aggregated from the requested observation window.
+        # Its dominant timestamp cannot reconstruct or expire the other pings.
         print(
-          f"[coverage] Serving MeshMapper cached data age={age}s source={source} filtered={len(filtered)}/{len(cached_data)}"
+          f"[coverage] Serving MeshMapper cached data age={age}s "
+          f"source={source} entries={len(cached_data)}"
         )
-        return JSONResponse(filtered, headers=_coverage_response_headers("meshmapper"))
+        return JSONResponse(
+          list(cached_data), headers=_coverage_response_headers("meshmapper")
+        )
+      if _coverage_has_filter_error():
+        raise HTTPException(
+          status_code=503,
+          detail=(
+            "coverage_filters_not_supported: use single-region/group keys; "
+            "for all-time coverage, explicitly disable the age limit and "
+            "remove any URL filters"
+          ),
+        )
       cooldown_until = float(coverage_cache.get("cooldown_until") or 0.0)
       if cooldown_until > now:
         remaining = int(max(1, math.ceil(cooldown_until - now)))

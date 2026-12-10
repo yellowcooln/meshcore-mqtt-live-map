@@ -362,6 +362,22 @@ WebSocket broadcast to all clients
 - `format=nested` returns wrapped payload (`data: { nodes: [...] }`).
 - `mode=full` (or `all`/`snapshot`) forces full snapshots.
 
+MeshMapper coverage is refreshed by the existing background sync, not visitor
+requests. Positive observation windows are applied before upstream grid
+aggregation (`f_days` or millisecond `f_dstart`); legacy sample filtering is
+unchanged. The persisted `request_context` hashes the normalized age setting,
+source URL and configured keys without storing those credentials. Cache loads
+and sync/serve paths reject missing or different provenance, discarding data
+and per-key snapshots while retaining rate-limit state. Valid snapshots retain
+their last successful classifications during partial failures; a dominant
+timestamp is not a substitute for the other observations in a grid.
+
+Unsupported filter scopes remain explicit: per-key positional errors are
+persisted, a usable response carries `X-Coverage-Warning`, and no-data requests
+return `503 coverage_filters_not_supported`. The sync never retries without
+the configured filters. Successful empty snapshots, deduplication and per-key
+cooldowns retain their existing behavior.
+
 Optional analyzer navigation stays outside MQTT and broadcast processing.
 `BEACON_URL` selects Beacon over CoreScope in the existing Route Details links;
 the legacy packet URL override remains highest priority for hashes. Packet

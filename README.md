@@ -149,6 +149,7 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 | `PROD_MODE`, `PROD_TOKEN`, `TURNSTILE_ENABLED` | Production access controls and optional visitor verification. |
 | `ROUTE_HISTORY_ENABLED`, `ROUTE_HISTORY_HOURS` | Route-history visibility and retention. Peers remain independent. |
 | `COVERAGE_API_URL`, `COVERAGE_API_KEY`, `COVERAGE_API_KEYS` | Optional coverage integration and MeshMapper keys. |
+| `COVERAGE_MAX_AGE_DAYS`, `COVERAGE_SYNC_INTERVAL_SECONDS` | Coverage observation window (30 days by default) and MeshMapper refresh interval (hourly). |
 | `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional weather layers. |
 | `BEACON_URL`, `BEACON_API_URL`, `CORESCOPE_URL` | Optional packet/node analyzer links. Beacon's API override is server-only. |
 | `BACKUP_ENABLED`, `BACKUP_INTERVAL_SECONDS`, `BACKUP_RETENTION_DAYS` | Automatic state backups; disabled in the template. |
@@ -156,6 +157,29 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 Dark maps use keyless OpenFreeMap. CARTO is optional for satellite labels and server-generated dark social previews, not a prerequisite for the interactive dark map. See [optional CARTO configuration](./howto.md#optional-carto-key-for-satellite-labels-and-dark-previews).
 
 **Production authentication:** Turnstile is active only with `PROD_MODE=true`. Its browser authentication covers map/WebSocket sessions; protected API endpoints still require `PROD_TOKEN`. A browser verification cookie is not an API credential. See [production access](./docs.md#production-token).
+
+### Coverage age windows
+
+For MeshMapper, configure `.env` with a single-region or group integration key:
+
+```env
+COVERAGE_API_URL=https://meshmapper.net
+COVERAGE_API_KEY=your_region_or_group_key
+COVERAGE_MAX_AGE_DAYS=30
+COVERAGE_SYNC_INTERVAL_SECONDS=3600
+```
+
+The observation window is applied **before** MeshMapper aggregates its grids,
+so older high-priority pings cannot hide newer coverage. Use `COVERAGE_API_KEYS`
+for several independent region/group keys. MeshMapper's multi-region **keys**
+do not support date filters; they are different from group keys. Unsupported
+filters produce an explicit error, never a silent all-time fallback.
+
+Set the age to `0` only when you want all-time coverage. Recreate the service
+after changing `.env`; a restart alone does not reload its environment. Old or
+different-window MeshMapper caches require a fresh sync, and valid per-key
+snapshots remain available during partial failures. See
+[coverage setup and upgrade notes](./howto.md#coverage-observation-windows).
 
 ### Beacon and CoreScope links
 

@@ -286,10 +286,12 @@ cache-first/offline-capable after the new worker takes control.
 - Coverage tool only appears when `COVERAGE_API_URL` is set; it supports both the legacy `/get-samples` format and MeshMapper `coverage.php` grid-square responses.
 - Polygon boundary mode uses the same filter for devices, routes, and history, so the visible map and stored history window stay consistent.
 - Use `map_boundary.example.json` for the file format and either `tools/map-boundary-builder.html` or [https://yellowcooln.com/map-boundary-builder/](https://yellowcooln.com/map-boundary-builder/) to generate a polygon JSON file outside the live app.
-- MeshMapper-only coverage envs are `COVERAGE_API_KEY`, `COVERAGE_MAX_AGE_DAYS`, `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS`, `COVERAGE_CACHE_FILE`, and `COVERAGE_SYNC_INTERVAL_SECONDS`; the legacy coverage map does not use them.
+- MeshMapper-only coverage envs are `COVERAGE_API_KEY`, `COVERAGE_API_KEYS`, `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS`, `COVERAGE_CACHE_FILE`, and `COVERAGE_SYNC_INTERVAL_SECONDS`. Both providers use `COVERAGE_MAX_AGE_DAYS`: MeshMapper applies it upstream before aggregation; legacy maps filter individual samples locally.
 - MeshMapper coverage is synced server-side into a local cache file and served from that file to users; it also uses a cooldown after HTTP 429 rate-limit responses.
 - MeshMapper viewport refresh now reuses the cached expanded rectangles and only attaches or detaches visible ones, which avoids the old lag from rebuilding the full visible coverage set on every map move.
-- Coverage responses are filtered by `COVERAGE_MAX_AGE_DAYS` before they reach the map; default is `30` days, while MeshMapper can still keep the full downloaded dataset in its local cache file.
+- The default coverage observation window is `30` days. MeshMapper caches already-windowed snapshots, not an all-time aggregate to filter by its dominant timestamp. Snapshot classifications remain those of the last successful sync until the next sync; visitor requests do not query upstream.
+- Changing the window, URL or configured keys invalidates incompatible cached data, including pre-upgrade caches without window provenance, but preserves per-key quota state. A missing valid snapshot returns `503 coverage_cache_empty`, or `429` during cooldown.
+- MeshMapper multi-region keys reject date filters. Without usable cached data this yields `503 coverage_filters_not_supported`; usable filtered snapshots and successful keys remain available with `X-Coverage-Warning: coverage_filters_not_supported`. The app never silently disables the age limit. See [coverage setup](howto.md#coverage-observation-windows).
 - Weather is a right-side tool panel with per-layer toggles:
   - Radar toggle controls RainViewer tile layer visibility.
   - Wind toggle controls arrow sampling/rendering and refresh polling.
@@ -500,7 +502,7 @@ Coverage layer:
 - `COVERAGE_API_URL` (legacy coverage-map base URL, or `https://meshmapper.net`; button hidden when blank)
 - `COVERAGE_API_KEY` (MeshMapper only; optional single key for `https://meshmapper.net/coverage.php`; not used by legacy coverage maps)
 - `COVERAGE_API_KEYS` (MeshMapper only; optional comma-separated replacement for `COVERAGE_API_KEY`. Each key is fetched independently, then coverage squares are merged and duplicate squares are removed. Set `COVERAGE_API_URL=https://meshmapper.net` rather than embedding a key in the URL.)
-- `COVERAGE_MAX_AGE_DAYS` (MeshMapper only; default `30`; only coverage from the last N days is sent to the map, while MeshMapper can still cache the full upstream dataset locally; not used by legacy coverage maps)
+- `COVERAGE_MAX_AGE_DAYS` (default `30`; positive whole days use MeshMapper `f_days`, fractional days use a millisecond `f_dstart`; existing URL constraints are preserved. `0` or a finite negative value disables the app-added age filter, not explicit URL filters. MeshMapper needs region/group keys for date filtering; legacy maps keep local sample filtering.)
 - `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS` (MeshMapper only; fallback cooldown after HTTP 429 if the API does not report `resets_in_hours`)
 - `COVERAGE_CACHE_FILE` (MeshMapper only; local JSON file served to users after server-side sync)
 - `COVERAGE_SYNC_INTERVAL_SECONDS` (MeshMapper only; how often the server refreshes the local coverage cache file, default hourly)
