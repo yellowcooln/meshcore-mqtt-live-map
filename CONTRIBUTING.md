@@ -25,6 +25,12 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Avoid new dependencies unless they’re critical.
 
 ## Testing Checklist
+
+- Subpath hosting: `tests/test_subpath_assets.py` checks static file bytes,
+  MIME types, API requests and WebSocket snapshots with and without proxy
+  prefix stripping. Also open the packaged map at `/livemap/` with
+  `APP_BASE_PATH=/livemap` and confirm the renderer and worker load. A 200
+  response for the HTML alone does not verify the static mount.
 - `docker compose up -d --build` after any change.
 - `pip install -r requirements-dev.txt && pytest -q` for backend unit tests.
 - `curl -s http://localhost:8080/stats` to confirm MQTT ingest.

@@ -10,6 +10,6 @@
     "@michaelhart/meshcore-decoder": "0.3.0",
     "@maplibre/maplibre-gl-leaflet": "0.1.4",
     "leaflet.heat": "1.0.1",
-    "maplibre-gl": "6.21.0"
+    "maplibre-gl": "6.22.0"
   }
 }

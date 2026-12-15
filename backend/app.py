@@ -4715,8 +4715,8 @@ async def ws_endpoint(ws: WebSocket):
 if APP_BASE_PATH:
   _meshmap_fastapi_app = app
 
-  class _AppBasePathStripMiddleware:
-    """Strip APP_BASE_PATH from ASGI scope so routes stay root-relative."""
+  class _AppBasePathMiddleware:
+    """Let Starlette strip the public prefix once, including on mounts."""
 
     def __init__(self, inner_app, prefix: str):
       self.inner_app = inner_app
@@ -4725,19 +4725,13 @@ if APP_BASE_PATH:
     async def __call__(self, scope, receive, send):
       if scope["type"] in ("http", "websocket"):
         path = scope.get("path") or ""
-        pfx = self.prefix
-        if path == pfx or path.startswith(pfx + "/"):
-          scope = dict(scope)
-          new_path = path[len(pfx):] or "/"
-          scope["path"] = new_path
-          raw = scope.get("raw_path")
-          if isinstance(raw, (bytes, bytearray)):
-            try:
-              scope["raw_path"] = new_path.encode("utf-8")
-            except Exception:
-              pass
-          prev = scope.get("root_path") or ""
-          scope["root_path"] = prev + pfx
+        prefix = self.prefix
+        if path == prefix or path.startswith(prefix + "/"):
+          # StaticFiles needs the full path to remove <prefix>/static.
+          # A proxy that already stripped the prefix needs no adjustment.
+          scope = dict(scope, root_path=prefix)
+          if path == prefix:
+            scope["path"] = path + "/"
       await self.inner_app(scope, receive, send)
 
-  app = _AppBasePathStripMiddleware(_meshmap_fastapi_app, APP_BASE_PATH)
+  app = _AppBasePathMiddleware(_meshmap_fastapi_app, APP_BASE_PATH)

@@ -7,11 +7,13 @@
 - Fixed [issue #139](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/139): apply MeshMapper's coverage observation window before grid aggregation so older dominant pings cannot hide newer coverage. Fractional-day windows use an exact millisecond cutoff; legacy coverage filtering is unchanged.
 - Bound persisted MeshMapper snapshots to their age window, source and keys, preventing incompatible data from being reused after configuration changes or restart. Preserved per-key partial-failure recovery, successful empty updates, deduplication and rate-limit cooldowns; added fresh-process cache and classification regressions.
 - Report unsupported MeshMapper multi-region filter scopes explicitly without silently switching to all-time coverage. Valid filtered data remains available when another key fails, with a warning identifying the configuration problem; documented supported key scopes and cache-upgrade behavior.
-- Updated MapLibre GL from `6.20.0` to `6.21.0`. Dense map tiles load faster, and the renderer can now restore a map style if WebGL loses its context during loading ([PR #144](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/144)).
+- Fixed maps hosted under a subpath such as `/livemap/` returning 404s for scripts and styles. Added tests for proxies that forward or strip the prefix, including API and WebSocket requests.
+- Updated MapLibre GL from `6.20.0` to `6.22.0` and refreshed compatible renderer dependencies. The update improves dense tile loading, WebGL recovery and older Chromium support ([PR #144](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/144) and follow-up updates).
 - Refreshed the offline cache so returning browsers load the new MapLibre renderer and worker together. Added regression tests for cache upgrades at the site root and under a subpath.
 - Updated Node.js in the Docker image from `24.23.0` to `24.24.0` LTS for security fixes in TLS, HTTP/2 and cryptography ([PR #140](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/140)).
-- Updated FastAPI from `0.165.0` to `0.168.0`, including a fix for OpenTelemetry logging compatibility ([PR #143](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/143)).
-- Updated Uvicorn from `0.55.0` to `0.56.0` for fixes to HTTP/2 response truncation and connection handling during shutdown ([PR #142](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/142)).
+- Updated the Docker runtime from Python `3.15.2` to `3.15.3` for security and maintenance fixes, and pip from `26.3` to `26.3.1` for installation fixes.
+- Updated FastAPI from `0.165.0` to `0.168.1`, including a fix for OpenTelemetry logging compatibility ([PR #143](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/143) and follow-up patch).
+- Updated Uvicorn from `0.55.0` to `0.57.0` for fixes to HTTP/2 response truncation and connection handling during shutdown ([PR #142](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/142) and follow-up update).
 - Updated the HTTPX2 test client from `2.17.0` to `2.18.1` to pick up TLS fixes in `httpcore2` ([PR #141](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/141)).
 
 ## v1.10.0 (11-16-2026)

@@ -100,6 +100,12 @@ embedded in Node/Python; an APT update does not patch those embedded copies.
 
 ### app.py (Main Application)
 
+For requests that include `APP_BASE_PATH`, the ASGI wrapper sets `root_path`
+and leaves the prefix on the request path. Starlette uses that full path to
+resolve nested mounts such as `/livemap/static`. Requests from proxies that
+already stripped the prefix pass through unchanged. Generated browser and
+WebSocket URLs still use the configured public prefix in either case.
+
 The central module containing:
 
 | Section | Lines | Purpose |

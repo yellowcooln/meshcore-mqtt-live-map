@@ -5,7 +5,7 @@ COPY scripts ./scripts
 RUN npm ci --omit=dev --no-audit --fund=false \
   && npm run build:assets
 
-FROM python:3.15.2-slim
+FROM python:3.15.3-slim
 
 ARG APP_VERSION=1.10.5
 ENV APP_VERSION=${APP_VERSION}
