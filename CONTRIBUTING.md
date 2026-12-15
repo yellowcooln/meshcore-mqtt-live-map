@@ -43,7 +43,8 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Permalinks: run `tests/test_frontend_node_links.py`; popup links must contain only `node`, while the separate Share action retains view settings. Verify late-arriving target focus and saved role-filter preservation in the browser. Refresh the PWA generation after frontend changes and include the previous current cache in its regression.
 - If `MAP_BOUNDARY_MODE=polygon`, verify `MAP_BOUNDARY_FILE` exists and that the polygon overlay/filter matches the file contents.
 - Weather panel check:
-  - `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true` keeps radar clipped to country bounds.
+  - Run `tests/test_weather_endpoints.py` for the bundled ISO codes, provider requests, cache and existing access checks.
+  - With `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true`, use a fresh browser session. Check the bounds response and the radar tile layer’s bounds, not just visible tiles: radar also renders when clipping fails.
   - `WEATHER_WIND_ENABLED=false` disables wind and should mark wind as unavailable in the Weather panel.
   - If wind is enabled, validate `WEATHER_WIND_GRID_SIZE` (`1`-`5`) and `WEATHER_WIND_REFRESH_SECONDS` (>= `30`) behavior.
 - Note: coordinates at `0,0` (even as strings) are filtered and won’t render.

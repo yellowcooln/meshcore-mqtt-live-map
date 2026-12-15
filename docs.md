@@ -517,7 +517,7 @@ Weather overlay:
 - `WEATHER_RADAR_ENABLED`:
   master switch for radar support. If both `WEATHER_RADAR_ENABLED=false` and `WEATHER_WIND_ENABLED=false`, the Weather button is hidden.
 - `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED`:
-  set `true` to keep radar inside the country around the map center; set `false` for unrestricted radar tiles.
+  set `true` to limit radar tiles to the bounding box of the country around the map center. The built-in lookup converts country codes locally without an API key. It still needs an internet connection for reverse geocoding and boundary data. If the lookup fails, radar loads without the limit. The default is `false`.
 - `WEATHER_RADAR_COUNTRY_LOOKUP_URL`:
   keep default (`/weather/radar/country-bounds`) unless you run your own country-bounds endpoint.
 - `WEATHER_WIND_ENABLED`:

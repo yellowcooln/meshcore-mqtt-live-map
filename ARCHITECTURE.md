@@ -39,6 +39,7 @@ mesh-live-map-dev/
 │   ├── persistence.py      # Serialized, cancellation-safe off-loop file I/O
 │   ├── los.py              # Line-of-sight calculations, elevation API
 │   ├── weather.py          # Weather radar country-bounds router
+│   ├── country_codes.py    # Bundled ISO 3166-1 alpha-2 to alpha-3 codes
 │   ├── turnstile.py        # Cloudflare Turnstile verification + tokens
 │   ├── routes/             # HTTP/WebSocket route modules
 │   │   ├── api.py           # API endpoints
@@ -142,6 +143,10 @@ Loads all settings from environment variables with sensible defaults.
 - Map display (`MAP_START_LAT`, `MAP_START_LON`, `MAP_RADIUS_KM`,
   `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED`, `WEATHER_RADAR_COUNTRY_LOOKUP_URL`).
   `WEATHER_RADAR_COUNTRY_LOOKUP_URL` defaults to `/weather/radar/country-bounds` and is an HTTP route path (not a filesystem path).
+  The built-in route resolves the map center with BigDataCloud, converts the
+  two-letter country code locally, then requests geometry from geoBoundaries
+  using the three-letter code. No country-code service or API key is needed.
+  The map’s own production authorization still applies.
 - Boundary mode (`MAP_BOUNDARY_MODE`, `MAP_BOUNDARY_FILE`,
   `MAP_BOUNDARY_SHOW`) adds optional polygon filtering; radius mode remains the default.
 - Weather overlays (`WEATHER_WIND_ENABLED`, `WEATHER_WIND_API_URL`,

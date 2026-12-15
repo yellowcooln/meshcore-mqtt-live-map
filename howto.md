@@ -440,7 +440,14 @@ overlay.
 See the [MeshMapper Coverage API](https://github.com/MeshMapper/MeshMapper_Wiki/blob/main/docs/coverage-api.md)
 for filters, key scopes and limits.
 
-Optional: configure Weather (Radar + Wind) behavior:
+### Weather (radar and wind)
+
+To limit radar tiles to the bounding box for the country at the map center,
+set `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true` and keep the default lookup
+URL. Existing installations with this option enabled need no configuration
+changes. Country codes ship with the map; no provider account or API key is
+required. If the online location or boundary lookup fails, radar still
+loads without clipping. Wind is independent of this setting.
 
 ```env
 # Master radar feature flag.

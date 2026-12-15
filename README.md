@@ -150,7 +150,8 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 | `ROUTE_HISTORY_ENABLED`, `ROUTE_HISTORY_HOURS` | Route-history visibility and retention. Peers remain independent. |
 | `COVERAGE_API_URL`, `COVERAGE_API_KEY`, `COVERAGE_API_KEYS` | Optional coverage integration and MeshMapper keys. |
 | `COVERAGE_MAX_AGE_DAYS`, `COVERAGE_SYNC_INTERVAL_SECONDS` | Coverage observation window (30 days by default) and MeshMapper refresh interval (hourly). |
-| `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional weather layers. |
+| `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional radar and wind overlays. The default providers need no API key. |
+| `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED` | Limit radar tiles to the country bounding box around the map center. Off by default; no additional key required. |
 | `BEACON_URL`, `BEACON_API_URL`, `CORESCOPE_URL` | Optional packet/node analyzer links. Beacon's API override is server-only. |
 | `BACKUP_ENABLED`, `BACKUP_INTERVAL_SECONDS`, `BACKUP_RETENTION_DAYS` | Automatic state backups; disabled in the template. |
 
