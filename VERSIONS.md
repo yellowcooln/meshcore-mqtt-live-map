@@ -7,6 +7,8 @@
 - Fixed [issue #139](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/139): apply MeshMapper's coverage observation window before grid aggregation so older dominant pings cannot hide newer coverage. Fractional-day windows use an exact millisecond cutoff; legacy coverage filtering is unchanged.
 - Bound persisted MeshMapper snapshots to their age window, source and keys, preventing incompatible data from being reused after configuration changes or restart. Preserved per-key partial-failure recovery, successful empty updates, deduplication and rate-limit cooldowns; added fresh-process cache and classification regressions.
 - Report unsupported MeshMapper multi-region filter scopes explicitly without silently switching to all-time coverage. Valid filtered data remains available when another key fails, with a warning identifying the configuration problem; documented supported key scopes and cache-upgrade behavior.
+- Updated MapLibre GL to `6.21.0` and refreshed the offline cache so returning browsers load the new renderer and worker together (#144).
+- Updated the Docker image to Node `24.24.0` LTS, including security fixes, and upgraded Uvicorn to `0.56.0`, FastAPI to `0.168.0` and the HTTPX2 test client to `2.18.1` (#140–#143).
 
 ## v1.10.0 (11-16-2026)
 - Reduced large-map processing overhead by updating only the affected peer-history buckets for each route and moving global expiry into bounded background maintenance. Peer counts remain available with Route History disabled.
