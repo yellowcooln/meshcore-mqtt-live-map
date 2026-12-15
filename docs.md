@@ -309,7 +309,8 @@ cache-first/offline-capable after the new worker takes control.
 - Devices that remain MQTT-online keep their last known map position until MQTT presence expires, even if fresh location packets stop arriving.
 - `MQTT_ONLINE_FORCE_NAMES` can force named nodes to show as MQTT online regardless of last seen.
 - PWA install support is enabled via `/manifest.webmanifest` and a service worker at `/sw.js`.
-- Preview image (`/preview.png`) renders in-bounds device dots for shared links.
+- `/preview.png?node=<full-public-key>` renders a 1200 × 630 map at zoom 13 with a blue marker on the visible node and dots for nearby visible nodes. It accepts only an exact 64-digit hexadecimal key. Unknown, hidden or unmapped keys return 404 without a tile lookup. Coordinate previews continue to accept `lat`, `lon` and `zoom`.
+- A `HEAD` request for a node preview returns the percent-encoded display label in `X-Meshmap-Node-Label` without rendering tiles. Both methods follow the map's Turnstile check for node lookups. A reverse proxy that supplies its own share cards must support the node image URL as well as coordinate URLs.
 - Route lines prefer known neighbor pairs (including overrides) before falling back to closest-hop selection.
 - Clicking the HUD logo hides/shows the left panel while tool panels stay open.
 - Share button copies a URL with the current view + toggles (including HUD visibility).

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import html
 import time
 import subprocess
@@ -29,6 +30,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from urllib.parse import (
   urlencode,
+  quote,
   parse_qsl,
   urlsplit,
   urlunsplit,
@@ -292,75 +294,95 @@ def _public_preview_png_url(request: Request, query: str) -> str:
   return f"{_http_site_origin(request)}{path}?{query}"
 
 
+def _preview_point(
+  device_id: str, device: Optional[DeviceState]
+) -> Optional[Tuple[float, float]]:
+  if device is None or _device_hidden_by_blocked_name(device_id):
+    return None
+  try:
+    lat, lon = float(device.lat), float(device.lon)
+  except (TypeError, ValueError, OverflowError):
+    return None
+  if not (-85.05112878 <= lat <= 85.05112878 and -180 <= lon <= 180):
+    return None
+  if _coords_are_zero(lat, lon) or not _within_map_radius(lat, lon):
+    return None
+  return lat, lon
+
+
+def _preview_node(
+  request: Request,
+) -> Optional[Tuple[str, str, Tuple[float, float]]]:
+  """Only an exact key for a currently mapped, visible device is shareable."""
+  keys = request.query_params.getlist("node")
+  if len(keys) != 1 or not re.fullmatch(r"[a-fA-F0-9]{64}", keys[0]):
+    return None
+  key = keys[0].upper()
+  # Decoded keys are uppercase. Also accept lowercase persisted keys.
+  device_id = key if key in devices else key.lower()
+  device = devices.get(device_id)
+  point = _preview_point(device_id, device)
+  if device is None or point is None:
+    return None
+  name = " ".join(str(device.name or "").split())[:80]
+  name = "".join(ch for ch in name if ch.isprintable())
+  label = name or f"Node {key[:8]}…{key[-4:]}"
+  return key, label, point
+
+
 def _map_preview_meta(
   request: Request, page_path: str = "/"
-) -> Tuple[str, str, str]:
-  """Return OG image tags, Twitter image tag, and canonical map URL."""
-  query_params = request.query_params
-  lat_param = query_params.get("lat") or query_params.get("latitude")
-  lon_param = (
-    query_params.get("lon") or query_params.get("lng") or
-    query_params.get("long") or query_params.get("longitude")
-  )
-  zoom_param = query_params.get("zoom")
-
-  og_image_tag = ""
-  twitter_image_tag = ""
+) -> Tuple[str, str, str, str]:
+  """Return social image tags, canonical map URL and social-only title."""
+  params = request.query_params
+  node = _preview_node(request)
+  page = _http_site_origin(request) + public_app_path(page_path)
+  title = SITE_TITLE
   og_url = SITE_URL
+  query = ""
+  if node:
+    key, label, _ = node
+    title = f"{label} | {SITE_TITLE}"
+    query = urlencode({"node": key})
+    og_url = f"{page}?{query}"
+  else:
+    lat = params.get("lat") or params.get("latitude")
+    lon = (
+      params.get("lon") or params.get("lng") or params.get("long") or
+      params.get("longitude")
+    )
+    zoom = params.get("zoom")
+    if lat and lon:
+      try:
+        lat, lon = float(lat), float(lon)
+        z = int(zoom) if zoom and zoom.isdigit() else 13
+        z = max(1, min(18, z))
+        query = urlencode({
+          "lat": lat, "lon": lon, "zoom": z, "marker": "blue", "theme": "dark"
+        })
+        if page_path == "/":
+          page = page.rstrip("/")
+        og_url = f"{page}?lat={lat}&lon={lon}"
+        if zoom:
+          og_url += f"&zoom={z}"
+      except (TypeError, ValueError):
+        pass
 
-  if lat_param and lon_param:
-    try:
-      lat = float(lat_param)
-      lon = float(lon_param)
-      zoom = int(zoom_param) if zoom_param and zoom_param.isdigit() else 13
-      zoom = max(1, min(18, zoom))
-
-      preview_params = urlencode(
-        {
-          "lat": lat,
-          "lon": lon,
-          "zoom": zoom,
-          "marker": "blue",
-          "theme": "dark",
-        }
-      )
-      preview_url = _public_preview_png_url(request, preview_params)
-      safe_image = html.escape(preview_url, quote=True)
-      og_image_tag = (
-        f'<meta property="og:image" content="{safe_image}" />\n'
-        f'  <meta property="og:image:width" content="1200" />\n'
-        f'  <meta property="og:image:height" content="630" />\n'
-        f'  <meta property="og:image:type" content="image/png" />'
-      )
-      twitter_image_tag = (
-        f'<meta name="twitter:image" content="{safe_image}" />'
-      )
-      if SITE_OG_IMAGE:
-        safe_static_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-        og_image_tag += (
-          f'\n  <meta property="og:image:secure_url" '
-          f'content="{safe_static_image}" />'
-        )
-
-      page_base = _http_site_origin(request) + public_app_path(page_path)
-      if page_path == "/":
-        page_base = page_base.rstrip("/")
-      og_url = f"{page_base}?lat={lat}&lon={lon}"
-      if zoom_param:
-        og_url += f"&zoom={zoom}"
-    except (ValueError, TypeError):
-      if SITE_OG_IMAGE:
-        safe_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-        og_image_tag = f'<meta property="og:image" content="{safe_image}" />'
-        twitter_image_tag = (
-          f'<meta name="twitter:image" content="{safe_image}" />'
-        )
-  elif SITE_OG_IMAGE:
-    safe_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-    og_image_tag = f'<meta property="og:image" content="{safe_image}" />'
-    twitter_image_tag = f'<meta name="twitter:image" content="{safe_image}" />'
-
-  return og_image_tag, twitter_image_tag, og_url
+  image = _public_preview_png_url(request, query) if query else SITE_OG_IMAGE
+  if not image:
+    return "", "", og_url, title
+  safe = html.escape(str(image), quote=True)
+  tags = [f'<meta property="og:image" content="{safe}" />']
+  if query:
+    tags.extend([
+      '<meta property="og:image:width" content="1200" />',
+      '<meta property="og:image:height" content="630" />',
+      '<meta property="og:image:type" content="image/png" />',
+    ])
+    if image.startswith("https://"):
+      tags.append(f'<meta property="og:image:secure_url" content="{safe}" />')
+  twitter = f'<meta name="twitter:image" content="{safe}" />'
+  return "\n  ".join(tags), twitter, og_url, title
 
 
 def _client_los_proxy_url() -> str:
@@ -3337,7 +3359,9 @@ def root(request: Request):
       "static/index.html", headers={"Cache-Control": "no-store"}
     )
 
-  og_image_tag, twitter_image_tag, og_url = _map_preview_meta(request, "/")
+  og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
+    request, "/"
+  )
 
   content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
   content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
@@ -3491,6 +3515,8 @@ def root(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+  # Radio names are untrusted: insert after all configuration substitutions.
+  content = content.replace("{{SOCIAL_TITLE}}", html.escape(social_title))
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 
@@ -3511,8 +3537,10 @@ def _preview_tile_url(
   return f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png"
 
 
+@app.head("/preview.png")
 @app.get("/preview.png")
 async def preview_image(
+  request: Request,
   lat: Optional[float] = Query(None, alias="lat"),
   lon: Optional[float] = Query(None, alias="lon"),
   zoom: Optional[int] = Query(13, alias="zoom"),
@@ -3520,7 +3548,7 @@ async def preview_image(
   theme: Optional[str] = Query("dark", alias="theme"),
 ):
   """
-    Generate a preview image of the map with a pin marker at the specified coordinates.
+    Render the shared coordinates or one visible node by exact public key.
     Returns a PNG image suitable for Open Graph/Twitter card previews.
 
     Marker options:
@@ -3528,9 +3556,26 @@ async def preview_image(
     - red, blue, green, yellow, orange, purple, black, white (simple circle markers)
     - Custom format: color-pin or color (e.g., "blue-pin", "green")
     """
+  if "node" in request.query_params:
+    if not _check_turnstile_auth(request):
+      raise HTTPException(401, "verification_required")
+    target = _preview_node(request)
+    if target is None:
+      return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    _, label, (lat, lon) = target
+    zoom, marker, theme = 13, "blue", "dark"
+    if request.method == "HEAD":
+      # A metadata-only proxy can obtain a title without a snapshot or tiles.
+      return Response(media_type="image/png", headers={
+        "X-Meshmap-Node-Label": quote(label, safe=""),
+        "Cache-Control": "no-store",
+      })
   if lat is None or lon is None:
     # Return a default/error image if coordinates not provided
     return Response(content=b"", status_code=400, media_type="image/png")
+
+  if request.method == "HEAD":
+    return Response(media_type="image/png")
 
   try:
     zoom_val = max(1, min(18, int(zoom) if zoom else 14))
@@ -3655,15 +3700,11 @@ async def preview_image(
       node_radius = 5
       node_color = (86, 198, 255) if theme_str == "dark" else (25, 83, 170)
       node_outline = (15, 15, 15) if theme_str == "dark" else (255, 255, 255)
-      for state in _stable_dict_copy(devices).values():
-        try:
-          dev_lat = float(state.lat)
-          dev_lon = float(state.lon)
-        except Exception:
+      for key, device in _stable_dict_copy(devices).items():
+        point = _preview_point(key, device)
+        if point is None:
           continue
-        if _coords_are_zero(dev_lat, dev_lon
-                           ) or not _within_map_radius(dev_lat, dev_lon):
-          continue
+        dev_lat, dev_lon = point
         dev_px_x, dev_px_y = latlon_to_global_px(dev_lat, dev_lon, zoom_val)
         img_x = width / 2 + (dev_px_x - center_px_x)
         img_y = height / 2 + (dev_px_y - center_px_y)
@@ -3828,7 +3869,9 @@ def map_page(request: Request):
       "static/index.html", headers={"Cache-Control": "no-store"}
     )
 
-  og_image_tag, twitter_image_tag, og_url = _map_preview_meta(request, "/map")
+  og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
+    request, "/map"
+  )
   content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
   content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
 
@@ -3913,6 +3956,8 @@ def map_page(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+  # Radio names are untrusted: insert after all configuration substitutions.
+  content = content.replace("{{SOCIAL_TITLE}}", html.escape(social_title))
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 

@@ -323,6 +323,12 @@ that visit without rewriting saved role filters. The separate Share button
 still includes view coordinates, zoom, layers, filters, and toggles. Existing
 long links and supported node-query aliases remain accepted.
 
+When checking a compact link in chat, verify both the title and the actual
+`/preview.png?node=…` image. The map server uses the node’s reported position,
+not the sender’s viewport. If a proxy generates social cards, configure it to
+request only the preview, never the map token or the full snapshot. A cached
+chat preview may outlive the device or keep showing its previous position.
+
 Other optional analyzer and map controls:
 
 ```env

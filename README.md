@@ -199,7 +199,9 @@ server-only `BEACON_API_URL`, protected instances, and applying changes.
 
 Node popups copy compact `?node=<full-public-key>` permalinks, without the
 sender's map preferences or authentication parameters. The separate Share
-button still copies the complete current view.
+button still copies the complete current view. For a visible node with a
+known location, the short link also previews its name and a map centered
+on it. No additional map key is required.
 
 ## Updates and persistence
 

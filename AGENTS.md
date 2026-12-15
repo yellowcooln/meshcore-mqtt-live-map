@@ -128,7 +128,7 @@ Current version: `1.10.5` (see `VERSIONS.md`).
 - Propagation render stays visible until a new render; origin changes only mark it dirty.
 - Propagation now has an adjustable TX antenna gain (dBi) control, and Rx AGL defaults to 1m.
 - LOS and Propagation remain separate tools on the same map so route obstruction checks and RF coverage planning can be used together without sharing one combined panel state.
-- Preview image endpoint renders in-bounds device dots for shared links.
+- Preview images render only visible in-bounds dots. Compact cards resolve a single exact public key, not a prefix or name. Keep shared URLs free of credentials.
 - Peers tool opens a right-side panel showing incoming/outgoing neighbors (counts + %) based on rolling peer-history buckets; selecting a node draws peer lines on the map.
 - Peers panel title uses the selected node name, keeps `24h window` under the title, and compact Incoming/Outgoing headings show Rx/Tx packet totals, unique peer counts, and blue/purple line hints; `PEERS_DEFAULT_OPEN=true` starts the Peers tool active on page load.
 - Peer-history buckets are also updated from route `point_ids` when a hop cannot be drawn as a visible segment, so peer counts still reflect real adjacency for non-drawable hops.
