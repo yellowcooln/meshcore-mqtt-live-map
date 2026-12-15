@@ -33,6 +33,7 @@ from urllib.parse import (
   quote,
   parse_qsl,
   urlsplit,
+  urljoin,
   urlunsplit,
   urlparse,
 )
@@ -368,10 +369,43 @@ def _map_preview_meta(
       except (TypeError, ValueError):
         pass
 
-  image = _public_preview_png_url(request, query) if query else SITE_OG_IMAGE
-  if not image:
-    return "", "", og_url, title
-  safe = html.escape(str(image), quote=True)
+  og, twitter = _social_image_tags(request, query)
+  return og, twitter, og_url, title
+
+
+def _static_share_image() -> Tuple[str, str]:
+  """Choose public branding without fetching the operator's URL."""
+  for value, card in (
+    (SITE_OG_IMAGE, "summary_large_image"), (SITE_ICON, "summary")
+  ):
+    image = _public_if_root_relative(value)
+    if not image or "\\" in image:
+      continue
+    try:
+      parts = urlsplit(image)
+      if parts.scheme and parts.scheme not in ("http", "https"):
+        continue
+      if parts.scheme or parts.netloc:
+        if not parts.hostname or parts.username is not None:
+          continue
+        return image, card
+      if parts.path:
+        return urljoin(public_app_path("/"), image), card
+    except ValueError:
+      continue
+  return public_app_path("/static/logo.png"), "summary"
+
+
+def _social_image_tags(request: Request, query: str = "") -> Tuple[str, str]:
+  """Keep map previews large; a site icon belongs on a summary card."""
+  if query:
+    image = _public_preview_png_url(request, query)
+    card = "summary_large_image"
+  else:
+    image, card = _static_share_image()
+    image = urljoin(_http_site_origin(request) + "/", image)
+
+  safe = html.escape(image, quote=True)
   tags = [f'<meta property="og:image" content="{safe}" />']
   if query:
     tags.extend([
@@ -379,10 +413,29 @@ def _map_preview_meta(
       '<meta property="og:image:height" content="630" />',
       '<meta property="og:image:type" content="image/png" />',
     ])
-    if image.startswith("https://"):
-      tags.append(f'<meta property="og:image:secure_url" content="{safe}" />')
-  twitter = f'<meta name="twitter:image" content="{safe}" />'
-  return "\n  ".join(tags), twitter, og_url, title
+  if image.startswith("https://"):
+    tags.append(f'<meta property="og:image:secure_url" content="{safe}" />')
+  twitter = (
+    f'<meta name="twitter:card" content="{card}" />\n  '
+    f'<meta name="twitter:image" content="{safe}" />'
+  )
+  return "\n  ".join(tags), twitter
+
+
+def _apply_branding(
+  content: str, og: str, twitter: str, title: str = ""
+) -> str:
+  # Insert URLs and untrusted node labels once, after config substitution.
+  fields = {
+    "SITE_ICON": html.escape(_public_if_root_relative(SITE_ICON), quote=True),
+    "OG_IMAGE_TAG": og,
+    "TWITTER_IMAGE_TAG": twitter,
+    "SOCIAL_TITLE": html.escape(title, quote=True),
+  }
+  return re.sub(
+    r"\{\{(SITE_ICON|OG_IMAGE_TAG|TWITTER_IMAGE_TAG|SOCIAL_TITLE)\}\}",
+    lambda match: fields[match[1]], content
+  )
 
 
 def _client_los_proxy_url() -> str:
@@ -1251,8 +1304,18 @@ async def _lifespan(_app: FastAPI):
       print(f"[state] failed final save {STATE_FILE}: {exc}")
 
 
+class _MapStaticFiles(StaticFiles):
+  """Prefer the operator's untracked or mounted logo over the packaged one."""
+
+  def lookup_path(self, path: str):
+    result = super().lookup_path(path)
+    if path == "logo.png" and result[1] is None:
+      return super().lookup_path("default-logo.png")
+    return result
+
+
 app = FastAPI(lifespan=_lifespan)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", _MapStaticFiles(directory="static"), name="static")
 # Initialize Turnstile verifier if enabled
 turnstile_verifier: Optional[TurnstileVerifier] = None
 if TURNSTILE_ENABLED and TURNSTILE_SECRET_KEY:
@@ -3337,7 +3400,6 @@ def root(request: Request):
     replacements = {
       "SITE_TITLE": SITE_TITLE,
       "SITE_DESCRIPTION": SITE_DESCRIPTION,
-      "SITE_ICON": _public_if_root_relative(SITE_ICON),
       "APP_BASE_PATH": APP_BASE_PATH,
       "STATIC_BASE": public_app_path("/static"),
       "TURNSTILE_SITE_KEY": TURNSTILE_SITE_KEY,
@@ -3347,6 +3409,9 @@ def root(request: Request):
       safe_value = html.escape(str(value), quote=True)
       content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+    # Never resolve node names or locations before verification.
+    og, twitter = _social_image_tags(request)
+    content = _apply_branding(content, og, twitter)
     return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
   # Serve map page
@@ -3362,9 +3427,6 @@ def root(request: Request):
   og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
     request, "/"
   )
-
-  content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
-  content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
 
   trail_info_suffix = ""
   if TRAIL_LEN > 0:
@@ -3382,8 +3444,6 @@ def root(request: Request):
       SITE_DESCRIPTION,
     "SITE_URL":
       SAFE_OG_URL,
-    "SITE_ICON":
-      _public_if_root_relative(SITE_ICON),
     "APP_BASE_PATH":
       APP_BASE_PATH,
     "MANIFEST_HREF":
@@ -3515,8 +3575,9 @@ def root(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
-  # Radio names are untrusted: insert after all configuration substitutions.
-  content = content.replace("{{SOCIAL_TITLE}}", html.escape(social_title))
+  content = _apply_branding(
+    content, og_image_tag, twitter_image_tag, social_title
+  )
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 
@@ -3820,14 +3881,10 @@ async def preview_image(
         print(
           f"[preview] Fallback image generation also failed: {fallback_error}"
         )
-        # Only redirect to static image if even fallback fails
-        if SITE_OG_IMAGE and SITE_OG_IMAGE.startswith("http"):
-          from fastapi.responses import RedirectResponse
-
-          print(
-            f"[preview] All image generation failed, redirecting to static OG image: {SITE_OG_IMAGE}"
-          )
-          return RedirectResponse(url=SITE_OG_IMAGE, status_code=302)
+        # Use the same branding as the page if neither PNG can be rendered.
+        image, _ = _static_share_image()
+        if urlsplit(image).path != public_app_path("/preview.png"):
+          return RedirectResponse(url=image, status_code=302)
 
         # Return transparent PNG as last resort
         transparent_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
@@ -3872,9 +3929,6 @@ def map_page(request: Request):
   og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
     request, "/map"
   )
-  content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
-  content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
-
   trail_info_suffix = ""
   if TRAIL_LEN > 0:
     trail_info_suffix = f" Trails show last ~{TRAIL_LEN} points."
@@ -3887,7 +3941,6 @@ def map_page(request: Request):
     "SITE_TITLE": SITE_TITLE,
     "SITE_DESCRIPTION": SITE_DESCRIPTION,
     "SITE_URL": SAFE_OG_URL,
-    "SITE_ICON": _public_if_root_relative(SITE_ICON),
     "APP_BASE_PATH": APP_BASE_PATH,
     "MANIFEST_HREF": public_app_path("/manifest.webmanifest"),
     "STATIC_BASE": public_app_path("/static"),
@@ -3956,8 +4009,9 @@ def map_page(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
-  # Radio names are untrusted: insert after all configuration substitutions.
-  content = content.replace("{{SOCIAL_TITLE}}", html.escape(social_title))
+  content = _apply_branding(
+    content, og_image_tag, twitter_image_tag, social_title
+  )
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 

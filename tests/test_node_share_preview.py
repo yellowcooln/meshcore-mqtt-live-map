@@ -43,6 +43,117 @@ def client(monkeypatch):
   return TestClient(app.app, base_url="https://map.example")
 
 
+@pytest.mark.parametrize("path", ["/", "/map", "/?node=" + "0" * 64])
+def test_site_icon_is_default_share_image(client, monkeypatch, path):
+  icon = "https://cdn.example/mesh.png?size=256&v=2"
+  monkeypatch.setattr(app, "SITE_ICON", icon)
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", "")
+  page = client.get(path)
+  tags = Card(page.text).tags
+  assert tags.get("og:image") == icon
+  assert tags["twitter:image"] == tags["og:image:secure_url"] == icon
+  assert tags["twitter:card"] == "summary"
+  assert "og:image:width" not in tags and "og:image:height" not in tags
+  assert 'href="https://cdn.example/mesh.png?size=256&amp;v=2"' in page.text
+  icons = client.get("/manifest.webmanifest").json()["icons"]
+  assert {i["src"] for i in icons} == {icon}
+
+
+def test_default_logo_is_served_without_operator_mount(client, monkeypatch):
+  monkeypatch.setattr(app, "SITE_ICON", "/static/logo.png")
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", "")
+  tags = Card(client.get("/").text).tags
+  assert tags["og:image"] == "https://map.example/static/logo.png"
+  logo = client.get(tags["og:image"])
+  assert logo.status_code == 200
+  assert logo.headers["content-type"] == "image/png"
+  with Image.open(BytesIO(logo.content)) as image:
+    image.verify()
+  assert client.head(tags["og:image"]).status_code == 200
+  assert client.get("/static/missing.png").status_code == 404
+
+
+def test_local_logo_override_takes_precedence(tmp_path):
+  (tmp_path / "default-logo.png").write_bytes(b"packaged")
+  client = TestClient(app._MapStaticFiles(directory=str(tmp_path)))
+  assert client.get("/logo.png").content == b"packaged"
+  (tmp_path / "logo.png").write_bytes(b"custom")
+  assert client.get("/logo.png").content == b"custom"
+
+
+@pytest.mark.parametrize("banner, expected, card", [
+  (" ", "static/brand.png?x=1&v=2", "summary"),
+  ("/static/banner.jpg", "static/banner.jpg", "summary_large_image"),
+])
+def test_subpath_share_branding(client, monkeypatch, banner, expected, card):
+  import config
+
+  monkeypatch.setattr(config, "APP_BASE_PATH", "/region/live")
+  monkeypatch.setattr(app, "SITE_ICON", "/static/brand.png?x=1&v=2")
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", banner)
+  page = client.get("/map?auth=private", headers={
+    "host": "mesh.example:9443", "x-forwarded-proto": "https, http"
+  })
+  tags = Card(page.text).tags
+  image = f"https://mesh.example:9443/region/live/{expected}"
+  assert tags["og:image"] == tags["twitter:image"] == image
+  assert tags["twitter:card"] == card
+  assert 'href="/region/live/static/brand.png?x=1&amp;v=2"' in page.text
+
+
+def test_verification_page_shares_only_public_branding(client, monkeypatch):
+  monkeypatch.setattr(app, "TURNSTILE_ENABLED", True)
+  monkeypatch.setattr(app, "_check_turnstile_auth", lambda request: False)
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", "")
+  monkeypatch.setattr(app, "SITE_ICON", "/static/brand.png")
+  response = client.get(f"/?node={KEY}&auth=private")
+  assert 'id="turnstile-container"' in response.text
+  tags = Card(response.text).tags
+  assert tags.get("og:image") == "https://map.example/static/brand.png"
+  assert tags["twitter:image"] == tags["og:image"]
+  assert tags["og:title"] == "Test Mesh"
+  assert not any(value in str(tags) for value in (NAME, KEY, "private"))
+
+
+@pytest.mark.parametrize("banner, expected", [
+  ("", "/static/brand.png"),
+  ("https://cdn.example/share.jpg", "https://cdn.example/share.jpg"),
+])
+def test_failed_renderer_uses_share_branding(client, monkeypatch, banner,
+                                            expected):
+  def unavailable(*args, **kwargs):
+    raise OSError("no image encoder")
+
+  monkeypatch.setattr(app, "SITE_ICON", "/static/brand.png")
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", banner)
+  monkeypatch.setattr(app.Image, "new", unavailable)
+  response = client.get(f"/preview.png?node={KEY}", follow_redirects=False)
+  assert response.status_code == 302
+  assert response.headers["location"] == expected
+
+
+@pytest.mark.parametrize("banner", ["data:,logo", "https://[", "file:/icon"])
+def test_unusable_banner_keeps_public_icon(client, monkeypatch, banner):
+  monkeypatch.setattr(app, "SITE_ICON", "https://cdn.example/site.png")
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", banner)
+  tags = Card(client.get("/").text).tags
+  assert tags["og:image"] == "https://cdn.example/site.png"
+  assert tags["twitter:card"] == "summary"
+
+
+@pytest.mark.parametrize("path", ["/", "/map"])
+def test_brand_urls_are_not_template_input(client, monkeypatch, path):
+  icon = "https://cdn.example/logo.png?v={{PROD_TOKEN}}&build=1"
+  monkeypatch.setattr(app, "SITE_ICON", icon)
+  monkeypatch.setattr(app, "SITE_OG_IMAGE", "")
+  page = client.get(path)
+  tags = Card(page.text).tags
+  assert tags["og:image"] == tags["twitter:image"] == icon
+  assert 'href="https://cdn.example/logo.png?v={{PROD_TOKEN}}&amp;build=1"' in (
+    page.text
+  )
+
+
 @pytest.mark.parametrize("path", ["/", "/map"])
 def test_direct_link_card(client, path):
   response = client.get(

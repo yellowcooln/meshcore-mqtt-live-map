@@ -142,7 +142,8 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 | `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker address and subscriber credentials. |
 | `MQTT_TRANSPORT`, `MQTT_WS_PATH`, `MQTT_TLS`, `MQTT_CA_CERT` | TCP/WebSocket and TLS settings. Keep `MQTT_TLS_INSECURE=false` normally. |
 | `MQTT_TOPIC` | Subscription topic; comma-separated subscriptions are supported. |
-| `SITE_TITLE`, `SITE_URL`, `SITE_ICON` | Site identity, public URL, and icon. |
+| `SITE_TITLE`, `SITE_URL`, `SITE_ICON` | Site identity, public URL, and logo for the map, installed app, and ordinary link previews. |
+| `SITE_OG_IMAGE` | Optional [social banner](./howto.md#site-icon-and-link-previews) instead of the icon. Node and coordinate previews still show the map. |
 | `MAP_START_LAT`, `MAP_START_LON`, `MAP_START_ZOOM` | Initial map view. |
 | `MAP_RADIUS_KM`, `MAP_BOUNDARY_MODE`, `MAP_BOUNDARY_FILE` | Radius or polygon filtering. |
 | `MAP_DEFAULT_LAYER`, `DISTANCE_UNITS` | Starting map layer and km/mi units. |

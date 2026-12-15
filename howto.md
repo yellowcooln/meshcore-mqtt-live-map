@@ -183,6 +183,28 @@ Authentication summary:
 - If you use subscriber role `3`, some metadata fields are filtered out.
   Role `2` is the recommended default for maps.
 
+### Site icon and link previews
+
+Set `SITE_ICON` once in the map's `.env` to brand the map, browser tab,
+verification page, installed app and ordinary chat previews:
+
+```env
+SITE_ICON=https://example.com/mesh.png
+SITE_OG_IMAGE=
+```
+
+Use a public image URL or an app path such as `/static/logo.png`. The app
+adds `APP_BASE_PATH` to local paths, so leave the prefix out. For a local
+logo, supply `backend/static/logo.png` in a source build or mount a PNG at
+`/app/static/logo.png` in Docker. Without a custom logo the map serves the
+bundled radio icon. Recreate the service after changing `.env` or mounts
+(`docker compose up -d --force-recreate meshmap`).
+
+Set `SITE_OG_IMAGE` only if you want a different banner for link previews.
+A visible node or shared location still gets a generated map. If a proxy
+serves its own cards, update its branding separately. Chat clients can
+cache older previews.
+
 <a id="get-and-configure-a-carto-api-key-for-dark-mode"></a>
 
 ### Optional CARTO key for satellite labels and dark previews

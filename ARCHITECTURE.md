@@ -60,7 +60,8 @@ mesh-live-map-dev/
 │   │   ├── landing.html    # Turnstile landing/verification page
 │   │   ├── turnstile.js    # Turnstile widget + verification flow
 │   │   ├── sw.js           # PWA service worker
-│   │   └── logo.png        # Site branding
+│   │   ├── default-logo.png # Packaged fallback for /static/logo.png
+│   │   └── logo.png        # Optional operator override (not tracked)
 │   ├── Dockerfile          # Container build
 │   ├── requirements-build.txt # Tracked Python installer tooling
 │   └── requirements.txt    # Application Python dependencies
@@ -359,13 +360,18 @@ WebSocket broadcast to all clients
 | `GET /api/nodes` | Token | Node list (flat or nested) |
 | `GET /beacon/node/{public_key}` | Map browser session | Exact-key Beacon lookup and redirect to its node UUID |
 | `GET /peers/{id}` | Token | Inbound/outbound neighbors |
-| `GET /preview.png` | No | Social preview image (map tiles + device dots) |
+| `GET /preview.png` | Map verification for nodes | Social preview image (map tiles + device dots) |
 | `GET /los` | No | Line of sight calculation |
 | `GET /weather/radar/country-bounds` | Token | Resolve country bounds for radar clipping |
 | `GET /coverage` | Token | Coverage data proxy |
 | `GET /debug/last` | Dev only | Recent MQTT messages |
 | `GET /debug/status` | Dev only | Status messages |
 | `WS /ws` | Token or Turnstile auth | Real-time updates |
+
+`/` and `/map` prefer generated node and coordinate images, then the
+operator’s `SITE_OG_IMAGE` banner, then `SITE_ICON`. The verification page
+uses only static branding, without resolving node names or positions.
+The app emits public image URLs without fetching configured logos or banners.
 
 `GET /api/nodes` behavior:
 - Default: flat payload (`data: [...]`) plus top-level alias (`nodes: [...]`).

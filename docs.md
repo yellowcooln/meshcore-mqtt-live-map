@@ -299,7 +299,7 @@ cache-first/offline-capable after the new worker takes control.
 - Trail text in the HUD is only shown when `TRAIL_LEN > 0`; `TRAIL_LEN=0` disables trails entirely. `TRAIL_MAX_SEGMENT_KM` splits visual trails across large coordinate jumps so moved repeaters do not draw stale cross-map lines.
 - Hide Nodes toggle hides markers, trails, heat, routes, and history layers.
 - Heat toggle can hide the heatmap; it defaults on and the button turns green when heat is off.
-- HUD logo uses `SITE_ICON`; if unset or broken it falls back to a small “Map” badge so the toggle still works.
+- The HUD uses `SITE_ICON`, defaulting to `/static/logo.png`. If an image fails to load, a small “Map” badge keeps the toggle usable.
 - History line weight was reduced for improved readability.
 - Propagation overlay keeps heat/routes/trails/markers above it after render; the panel lives on the right and retains the last render until you generate a new one.
 - Propagation origin markers can be removed individually by clicking them.
@@ -466,10 +466,10 @@ Turnstile protection (prod-only):
 Site metadata (page title + embeds):
 - `SITE_TITLE`
 - `SITE_DESCRIPTION`
-- `SITE_OG_IMAGE` (optional; leave blank to omit embed image)
+- `SITE_OG_IMAGE` (optional social banner; leave blank to use `SITE_ICON`). A generated map for a visible node or coordinates takes priority. A missing or hidden node alone gets the same branding as an ordinary site link.
 - `SITE_URL` (public URL)
 - `APP_BASE_PATH` (optional public subpath such as `/livemap`; leave blank for normal root hosting)
-- `SITE_ICON`
+- `SITE_ICON` (public image URL or app path; blank defaults to `/static/logo.png`, using the operator’s file before the bundled logo). See [site icon and link previews](howto.md#site-icon-and-link-previews).
 - `SITE_FEED_NOTE`
 - `CUSTOM_LINK_URL` (optional extra HUD link; hidden when blank)
 - `PACKET_ANALYZER_URL` (optional legacy analyzer base URL for Route Details hashes; leave blank when using `CORESCOPE_URL` or `BEACON_URL`)

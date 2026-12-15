@@ -52,6 +52,7 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - `CUSTOM_LINK_URL` shows an extra HUD link when set; leave blank to hide.
 - Update banner uses `GIT_CHECK_ENABLED` + `GIT_CHECK_PATH` to compare local vs upstream.
 - Preview check: `/preview.png?lat=...&lon=...&zoom=...` shows tiles + device dots.
+- Run `tests/test_node_share_preview.py` and `tests/test_subpath_assets.py` for share cards. Verify the actual image URL and response on `/` and `/map` with only `SITE_ICON` set, then with a dedicated `SITE_OG_IMAGE` banner. Neither should replace a mapped node or location preview.
 - Routing controls: `ROUTE_MAX_HOP_DISTANCE` (km) and `ROUTE_INFRA_ONLY` (repeaters/rooms only).
 - Verify Show Hops prefix display stays plain hex (`AB`, `ABCD`, or `ABCDEF`) and matches route direction.
 - Staleness controls: `DEVICE_TTL_HOURS` (device/adverts) and `PATH_TTL_SECONDS` (path activity).

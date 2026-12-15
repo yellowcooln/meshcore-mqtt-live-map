@@ -202,7 +202,7 @@ SITE_DESCRIPTION = os.getenv(
 )
 SITE_OG_IMAGE = os.getenv("SITE_OG_IMAGE", "")
 SITE_URL = os.getenv("SITE_URL", "/")
-SITE_ICON = os.getenv("SITE_ICON", "/static/logo.png")
+SITE_ICON = os.getenv("SITE_ICON", "").strip() or "/static/logo.png"
 SITE_FEED_NOTE = os.getenv("SITE_FEED_NOTE", "")
 CUSTOM_LINK_URL = os.getenv("CUSTOM_LINK_URL", "").strip()
 PACKET_ANALYZER_URL = os.getenv("PACKET_ANALYZER_URL", "").strip()

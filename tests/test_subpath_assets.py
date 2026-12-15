@@ -35,6 +35,10 @@ for prefix in dict.fromkeys((base, "")):
     assert asset.status_code == 200, (asset.url, asset.status_code)
     assert mime in asset.headers["content-type"]
     assert asset.content == (Path("static") / name).read_bytes()
+  icon = base + "/static/logo.png"
+  assert f'href="{icon}"' in page.text
+  assert f'property="og:image" content="http://testserver{icon}"' in page.text
+  assert client.get(icon).status_code == 200
   assert client.get(prefix + "/static/missing.css").status_code == 404
   assert client.get(prefix + "/sw.js").status_code == 200
   assert client.get(prefix + "/snapshot").status_code == 200
@@ -44,7 +48,7 @@ if base:
   assert client.get(base + "-other/static/app.js").status_code == 404
 '''
   env = {**os.environ, "APP_BASE_PATH": base, "PROD_MODE": "false",
-         "TURNSTILE_ENABLED": "false"}
+         "TURNSTILE_ENABLED": "false", "SITE_ICON": "", "SITE_OG_IMAGE": ""}
   result = subprocess.run([sys.executable, "-c", script], cwd=BACKEND,
                           env=env, capture_output=True, text=True, timeout=20)
   assert result.returncode == 0, result.stdout + result.stderr
