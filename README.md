@@ -53,6 +53,7 @@ Routes come from decoded packet paths, not a survey of every possible RF link. M
 
 - [Aus Eastern Mesh](https://map.eastmesh.au/)
 - [Bayreuth](https://map.meshcorebayreuth.de/)
+- [Meshat.se Swedish Instance](https://meshcore2.meshat.se)
 - [Southern Poland](https://mcmap.cheaterenator.trade/)
 
 Community deployments may run different versions and configurations.
