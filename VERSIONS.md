@@ -1,5 +1,25 @@
 # Versions
 
+## v1.10.5 (12-09-2026)
+- Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.
+- Shortened popup Copy repeater/node links to the map path plus `node=<full-public-key>`, without copying view settings or authentication parameters. Share still captures the full view, existing long links remain valid, and linked nodes can reveal their hidden role for the visit without changing saved role filters.
+- Added map previews to compact repeater and node links. Chat cards show the node name and a map centered on its reported location with nearby visible nodes.
+- Ordinary link previews now use `SITE_ICON` unless a separate `SITE_OG_IMAGE` banner is set. Fresh installs include a default radio icon without replacing custom logos.
+- Added regression coverage for analyzer configuration, exact-key lookup failures, browser sessions, copied-link lifecycle and linked-node focus; refreshed the PWA cache for the new link behavior.
+- Fixed [issue #139](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/139): apply MeshMapper's coverage observation window before grid aggregation so older dominant pings cannot hide newer coverage. Fractional-day windows use an exact millisecond cutoff; legacy coverage filtering is unchanged.
+- Bound persisted MeshMapper snapshots to their age window, source and keys, preventing incompatible data from being reused after configuration changes or restart. Preserved per-key partial-failure recovery, successful empty updates, deduplication and rate-limit cooldowns; added fresh-process cache and classification regressions.
+- Report unsupported MeshMapper multi-region filter scopes explicitly without silently switching to all-time coverage. Valid filtered data remains available when another key fails, with a warning identifying the configuration problem; documented supported key scopes and cache-upgrade behavior.
+- Restored optional radar clipping without requiring an API key. The map now converts all 249 ISO country and territory codes locally instead of calling the retired REST Countries endpoint.
+- Fixed maps hosted under a subpath such as `/livemap/` returning 404s for scripts and styles. Added tests for proxies that forward or strip the prefix, including API and WebSocket requests.
+- Updated MapLibre GL from `6.20.0` to `6.22.0` and refreshed compatible renderer dependencies. The update improves dense tile loading, WebGL recovery and older Chromium support ([PR #144](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/144) and follow-up updates).
+- Refreshed the offline cache so returning browsers load the new MapLibre renderer and worker together. Added regression tests for cache upgrades at the site root and under a subpath.
+- Updated Node.js in the Docker image from `24.23.0` to `24.24.0` LTS for security fixes in TLS, HTTP/2 and cryptography ([PR #140](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/140)).
+- Updated the Docker runtime from Python `3.15.2` to `3.15.3` for security and maintenance fixes, and pip from `26.3` to `26.3.1` for installation fixes.
+- Updated FastAPI from `0.165.0` to `0.168.1`, including a fix for OpenTelemetry logging compatibility ([PR #143](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/143) and follow-up patch).
+- Updated Uvicorn from `0.55.0` to `0.58.0`, including fixes for HTTP/2 response truncation and connection handling during shutdown ([PR #142](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/142) and follow-up updates).
+- Updated qrcode from `8.2` to `8.3`. Contact QR codes may look different because of improved mask selection, but the encoded MeshCore contact link is unchanged.
+- Updated the HTTPX2 test client from `2.17.0` to `2.18.1` to pick up TLS fixes in `httpcore2` ([PR #141](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/141)).
+
 ## v1.10.0 (11-16-2026)
 - Reduced large-map processing overhead by updating only the affected peer-history buckets for each route and moving global expiry into bounded background maintenance. Peer counts remain available with Route History disabled.
 - Reduced state-snapshot copying and moved state/history file writes off the event loop with serialized ownership. Changes arriving during saves remain pending, history appends cannot race compaction, and graceful shutdown flushes processed state and retained history work.

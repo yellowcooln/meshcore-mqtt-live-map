@@ -1,7 +1,7 @@
 # Architecture Guide
 
 This document explains how the Mesh Live Map codebase is organized and how the components interact.
-Current version: `1.10.0` (see `VERSIONS.md`).
+Current version: `1.10.5` (see `VERSIONS.md`).
 
 ## High-Level Overview
 
@@ -39,6 +39,7 @@ mesh-live-map-dev/
 │   ├── persistence.py      # Serialized, cancellation-safe off-loop file I/O
 │   ├── los.py              # Line-of-sight calculations, elevation API
 │   ├── weather.py          # Weather radar country-bounds router
+│   ├── country_codes.py    # Bundled ISO 3166-1 alpha-2 to alpha-3 codes
 │   ├── turnstile.py        # Cloudflare Turnstile verification + tokens
 │   ├── routes/             # HTTP/WebSocket route modules
 │   │   ├── api.py           # API endpoints
@@ -59,7 +60,8 @@ mesh-live-map-dev/
 │   │   ├── landing.html    # Turnstile landing/verification page
 │   │   ├── turnstile.js    # Turnstile widget + verification flow
 │   │   ├── sw.js           # PWA service worker
-│   │   └── logo.png        # Site branding
+│   │   ├── default-logo.png # Packaged fallback for /static/logo.png
+│   │   └── logo.png        # Optional operator override (not tracked)
 │   ├── Dockerfile          # Container build
 │   ├── requirements-build.txt # Tracked Python installer tooling
 │   └── requirements.txt    # Application Python dependencies
@@ -100,6 +102,12 @@ embedded in Node/Python; an APT update does not patch those embedded copies.
 
 ### app.py (Main Application)
 
+For requests that include `APP_BASE_PATH`, the ASGI wrapper sets `root_path`
+and leaves the prefix on the request path. Starlette uses that full path to
+resolve nested mounts such as `/livemap/static`. Requests from proxies that
+already stripped the prefix pass through unchanged. Generated browser and
+WebSocket URLs still use the configured public prefix in either case.
+
 The central module containing:
 
 | Section | Lines | Purpose |
@@ -136,6 +144,10 @@ Loads all settings from environment variables with sensible defaults.
 - Map display (`MAP_START_LAT`, `MAP_START_LON`, `MAP_RADIUS_KM`,
   `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED`, `WEATHER_RADAR_COUNTRY_LOOKUP_URL`).
   `WEATHER_RADAR_COUNTRY_LOOKUP_URL` defaults to `/weather/radar/country-bounds` and is an HTTP route path (not a filesystem path).
+  The built-in route resolves the map center with BigDataCloud, converts the
+  two-letter country code locally, then requests geometry from geoBoundaries
+  using the three-letter code. No country-code service or API key is needed.
+  The map’s own production authorization still applies.
 - Boundary mode (`MAP_BOUNDARY_MODE`, `MAP_BOUNDARY_FILE`,
   `MAP_BOUNDARY_SHOW`) adds optional polygon filtering; radius mode remains the default.
 - Weather overlays (`WEATHER_WIND_ENABLED`, `WEATHER_WIND_API_URL`,
@@ -346,8 +358,9 @@ WebSocket broadcast to all clients
 | `GET /snapshot` | Token | Full state dump |
 | `GET /stats` | No | Message counters |
 | `GET /api/nodes` | Token | Node list (flat or nested) |
+| `GET /beacon/node/{public_key}` | Map browser session | Exact-key Beacon lookup and redirect to its node UUID |
 | `GET /peers/{id}` | Token | Inbound/outbound neighbors |
-| `GET /preview.png` | No | Social preview image (map tiles + device dots) |
+| `GET /preview.png` | Map verification for nodes | Social preview image (map tiles + device dots) |
 | `GET /los` | No | Line of sight calculation |
 | `GET /weather/radar/country-bounds` | Token | Resolve country bounds for radar clipping |
 | `GET /coverage` | Token | Coverage data proxy |
@@ -355,11 +368,42 @@ WebSocket broadcast to all clients
 | `GET /debug/status` | Dev only | Status messages |
 | `WS /ws` | Token or Turnstile auth | Real-time updates |
 
+`/` and `/map` prefer generated node and coordinate images, then the
+operator’s `SITE_OG_IMAGE` banner, then `SITE_ICON`. The verification page
+uses only static branding, without resolving node names or positions.
+The app emits public image URLs without fetching configured logos or banners.
+
 `GET /api/nodes` behavior:
 - Default: flat payload (`data: [...]`) plus top-level alias (`nodes: [...]`).
 - `updated_since` automatically enables delta filtering.
 - `format=nested` returns wrapped payload (`data: { nodes: [...] }`).
 - `mode=full` (or `all`/`snapshot`) forces full snapshots.
+
+MeshMapper coverage is refreshed by the existing background sync, not visitor
+requests. Positive observation windows are applied before upstream grid
+aggregation (`f_days` or millisecond `f_dstart`); legacy sample filtering is
+unchanged. The persisted `request_context` hashes the normalized age setting,
+source URL and configured keys without storing those credentials. Cache loads
+and sync/serve paths reject missing or different provenance, discarding data
+and per-key snapshots while retaining rate-limit state. Valid snapshots retain
+their last successful classifications during partial failures; a dominant
+timestamp is not a substitute for the other observations in a grid.
+
+Unsupported filter scopes remain explicit: per-key positional errors are
+persisted, a usable response carries `X-Coverage-Warning`, and no-data requests
+return `503 coverage_filters_not_supported`. The sync never retries without
+the configured filters. Successful empty snapshots, deduplication and per-key
+cooldowns retain their existing behavior.
+
+Optional analyzer navigation stays outside MQTT and broadcast processing.
+`BEACON_URL` selects Beacon over CoreScope in the existing Route Details links;
+the legacy packet URL override remains highest priority for hashes. Packet
+navigation is direct. `backend/beacon.py` resolves full node keys on click using
+the server-only API base (or public base plus `/api/v1`), validates the returned
+key/UUID, and redirects only to the configured public Beacon site. Four
+non-waiting admission slots, a five-second total deadline and a 64 KiB response
+limit bound upstream work. No map credentials are forwarded, upstream redirects
+are not followed, and there is no background inventory synchronization.
 
 ---
 
@@ -457,4 +501,4 @@ npx eslint backend/static/app.js
 ```
 
 Versioning:
-- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.10.0`).
+- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.10.5`).

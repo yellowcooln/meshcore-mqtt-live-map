@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import html
 import time
 import subprocess
@@ -25,11 +26,14 @@ from fastapi import (
   Query,
 )
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from urllib.parse import (
   urlencode,
+  quote,
   parse_qsl,
   urlsplit,
+  urljoin,
   urlunsplit,
   urlparse,
 )
@@ -77,6 +81,7 @@ from history import (
   _route_history_saver,
 )
 from backup import _backup_loop
+from beacon import resolve_node_url
 from weather import create_weather_router
 from turnstile import TurnstileVerifier
 from los import (
@@ -174,6 +179,8 @@ from config import (
   CUSTOM_LINK_URL,
   PACKET_ANALYZER_URL,
   CORESCOPE_URL,
+  BEACON_URL,
+  BEACON_API_URL,
   QR_CODE_BUTTON_ENABLED,
   GIT_CHECK_ENABLED,
   GIT_CHECK_FETCH,
@@ -288,75 +295,147 @@ def _public_preview_png_url(request: Request, query: str) -> str:
   return f"{_http_site_origin(request)}{path}?{query}"
 
 
+def _preview_point(
+  device_id: str, device: Optional[DeviceState]
+) -> Optional[Tuple[float, float]]:
+  if device is None or _device_hidden_by_blocked_name(device_id):
+    return None
+  try:
+    lat, lon = float(device.lat), float(device.lon)
+  except (TypeError, ValueError, OverflowError):
+    return None
+  if not (-85.05112878 <= lat <= 85.05112878 and -180 <= lon <= 180):
+    return None
+  if _coords_are_zero(lat, lon) or not _within_map_radius(lat, lon):
+    return None
+  return lat, lon
+
+
+def _preview_node(
+  request: Request,
+) -> Optional[Tuple[str, str, Tuple[float, float]]]:
+  """Only an exact key for a currently mapped, visible device is shareable."""
+  keys = request.query_params.getlist("node")
+  if len(keys) != 1 or not re.fullmatch(r"[a-fA-F0-9]{64}", keys[0]):
+    return None
+  key = keys[0].upper()
+  # Decoded keys are uppercase. Also accept lowercase persisted keys.
+  device_id = key if key in devices else key.lower()
+  device = devices.get(device_id)
+  point = _preview_point(device_id, device)
+  if device is None or point is None:
+    return None
+  name = " ".join(str(device.name or "").split())[:80]
+  name = "".join(ch for ch in name if ch.isprintable())
+  label = name or f"Node {key[:8]}…{key[-4:]}"
+  return key, label, point
+
+
 def _map_preview_meta(
   request: Request, page_path: str = "/"
-) -> Tuple[str, str, str]:
-  """Return OG image tags, Twitter image tag, and canonical map URL."""
-  query_params = request.query_params
-  lat_param = query_params.get("lat") or query_params.get("latitude")
-  lon_param = (
-    query_params.get("lon") or query_params.get("lng") or
-    query_params.get("long") or query_params.get("longitude")
-  )
-  zoom_param = query_params.get("zoom")
-
-  og_image_tag = ""
-  twitter_image_tag = ""
+) -> Tuple[str, str, str, str]:
+  """Return social image tags, canonical map URL and social-only title."""
+  params = request.query_params
+  node = _preview_node(request)
+  page = _http_site_origin(request) + public_app_path(page_path)
+  title = SITE_TITLE
   og_url = SITE_URL
+  query = ""
+  if node:
+    key, label, _ = node
+    title = f"{label} | {SITE_TITLE}"
+    query = urlencode({"node": key})
+    og_url = f"{page}?{query}"
+  else:
+    lat = params.get("lat") or params.get("latitude")
+    lon = (
+      params.get("lon") or params.get("lng") or params.get("long") or
+      params.get("longitude")
+    )
+    zoom = params.get("zoom")
+    if lat and lon:
+      try:
+        lat, lon = float(lat), float(lon)
+        z = int(zoom) if zoom and zoom.isdigit() else 13
+        z = max(1, min(18, z))
+        query = urlencode({
+          "lat": lat, "lon": lon, "zoom": z, "marker": "blue", "theme": "dark"
+        })
+        if page_path == "/":
+          page = page.rstrip("/")
+        og_url = f"{page}?lat={lat}&lon={lon}"
+        if zoom:
+          og_url += f"&zoom={z}"
+      except (TypeError, ValueError):
+        pass
 
-  if lat_param and lon_param:
+  og, twitter = _social_image_tags(request, query)
+  return og, twitter, og_url, title
+
+
+def _static_share_image() -> Tuple[str, str]:
+  """Choose public branding without fetching the operator's URL."""
+  for value, card in (
+    (SITE_OG_IMAGE, "summary_large_image"), (SITE_ICON, "summary")
+  ):
+    image = _public_if_root_relative(value)
+    if not image or "\\" in image:
+      continue
     try:
-      lat = float(lat_param)
-      lon = float(lon_param)
-      zoom = int(zoom_param) if zoom_param and zoom_param.isdigit() else 13
-      zoom = max(1, min(18, zoom))
+      parts = urlsplit(image)
+      if parts.scheme and parts.scheme not in ("http", "https"):
+        continue
+      if parts.scheme or parts.netloc:
+        if not parts.hostname or parts.username is not None:
+          continue
+        return image, card
+      if parts.path:
+        return urljoin(public_app_path("/"), image), card
+    except ValueError:
+      continue
+  return public_app_path("/static/logo.png"), "summary"
 
-      preview_params = urlencode(
-        {
-          "lat": lat,
-          "lon": lon,
-          "zoom": zoom,
-          "marker": "blue",
-          "theme": "dark",
-        }
-      )
-      preview_url = _public_preview_png_url(request, preview_params)
-      safe_image = html.escape(preview_url, quote=True)
-      og_image_tag = (
-        f'<meta property="og:image" content="{safe_image}" />\n'
-        f'  <meta property="og:image:width" content="1200" />\n'
-        f'  <meta property="og:image:height" content="630" />\n'
-        f'  <meta property="og:image:type" content="image/png" />'
-      )
-      twitter_image_tag = (
-        f'<meta name="twitter:image" content="{safe_image}" />'
-      )
-      if SITE_OG_IMAGE:
-        safe_static_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-        og_image_tag += (
-          f'\n  <meta property="og:image:secure_url" '
-          f'content="{safe_static_image}" />'
-        )
 
-      page_base = _http_site_origin(request) + public_app_path(page_path)
-      if page_path == "/":
-        page_base = page_base.rstrip("/")
-      og_url = f"{page_base}?lat={lat}&lon={lon}"
-      if zoom_param:
-        og_url += f"&zoom={zoom}"
-    except (ValueError, TypeError):
-      if SITE_OG_IMAGE:
-        safe_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-        og_image_tag = f'<meta property="og:image" content="{safe_image}" />'
-        twitter_image_tag = (
-          f'<meta name="twitter:image" content="{safe_image}" />'
-        )
-  elif SITE_OG_IMAGE:
-    safe_image = html.escape(str(SITE_OG_IMAGE), quote=True)
-    og_image_tag = f'<meta property="og:image" content="{safe_image}" />'
-    twitter_image_tag = f'<meta name="twitter:image" content="{safe_image}" />'
+def _social_image_tags(request: Request, query: str = "") -> Tuple[str, str]:
+  """Keep map previews large; a site icon belongs on a summary card."""
+  if query:
+    image = _public_preview_png_url(request, query)
+    card = "summary_large_image"
+  else:
+    image, card = _static_share_image()
+    image = urljoin(_http_site_origin(request) + "/", image)
 
-  return og_image_tag, twitter_image_tag, og_url
+  safe = html.escape(image, quote=True)
+  tags = [f'<meta property="og:image" content="{safe}" />']
+  if query:
+    tags.extend([
+      '<meta property="og:image:width" content="1200" />',
+      '<meta property="og:image:height" content="630" />',
+      '<meta property="og:image:type" content="image/png" />',
+    ])
+  if image.startswith("https://"):
+    tags.append(f'<meta property="og:image:secure_url" content="{safe}" />')
+  twitter = (
+    f'<meta name="twitter:card" content="{card}" />\n  '
+    f'<meta name="twitter:image" content="{safe}" />'
+  )
+  return "\n  ".join(tags), twitter
+
+
+def _apply_branding(
+  content: str, og: str, twitter: str, title: str = ""
+) -> str:
+  # Insert URLs and untrusted node labels once, after config substitution.
+  fields = {
+    "SITE_ICON": html.escape(_public_if_root_relative(SITE_ICON), quote=True),
+    "OG_IMAGE_TAG": og,
+    "TWITTER_IMAGE_TAG": twitter,
+    "SOCIAL_TITLE": html.escape(title, quote=True),
+  }
+  return re.sub(
+    r"\{\{(SITE_ICON|OG_IMAGE_TAG|TWITTER_IMAGE_TAG|SOCIAL_TITLE)\}\}",
+    lambda match: fields[match[1]], content
+  )
 
 
 def _client_los_proxy_url() -> str:
@@ -469,6 +548,18 @@ def _coverage_request_url(
     query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
     if api_key and (replace_existing_key or not query_items.get("key")):
       query_items["key"] = api_key
+    max_age_days = _meshmapper_age_days()
+    if max_age_days > 0:
+      has_dates = any(
+        key in query_items for key in ("f_days", "f_dstart", "f_dend")
+      )
+      if max_age_days.is_integer() and max_age_days <= 99999 and not has_dates:
+        query_items["f_days"] = str(int(max_age_days))
+      else:
+        cutoff = math.ceil((time.time() - max_age_days * 86400) * 1000)
+        start = query_items.get("f_dstart", "")
+        if not start or (start.isascii() and start.isdecimal()):
+          query_items["f_dstart"] = str(max(cutoff, int(start or 0)))
     return urlunsplit(
       (
         parts.scheme,
@@ -509,6 +600,7 @@ coverage_cache: Dict[str, Any] = {
   "cooldown_until": 0.0,
   "last_error": None,
   "source": None,
+  "request_context": None,
 }
 coverage_key_cooldowns: Dict[str, float] = {}
 coverage_key_snapshots: Dict[str, List[Dict[str, Any]]] = {}
@@ -518,6 +610,53 @@ coverage_legacy_data: List[Dict[str, Any]] = []
 def _is_meshmapper_coverage_url(base_url: str) -> bool:
   parts = urlsplit((base_url or "").strip())
   return (parts.hostname or "").lower() == "meshmapper.net"
+
+
+def _meshmapper_age_days() -> float:
+  try:
+    days = float(COVERAGE_MAX_AGE_DAYS)
+  except (TypeError, ValueError):
+    days = 30.0
+  if not math.isfinite(days):
+    raise HTTPException(status_code=503, detail="coverage_invalid_age_window")
+  return max(0.0, days)
+
+
+def _meshmapper_cache_context() -> str:
+  # Include all request inputs without persisting credentials or secret URLs.
+  settings = {
+    "schema": 1,
+    "url": COVERAGE_API_URL.strip(),
+    "age_days": _meshmapper_age_days(),
+    "keys": _meshmapper_api_keys(),
+  }
+  raw = json.dumps(settings, sort_keys=True, separators=(",", ":"))
+  return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _ensure_meshmapper_cache_context() -> bool:
+  expected = _meshmapper_cache_context()
+  if coverage_cache.get("request_context") == expected:
+    return True
+  coverage_cache.update({
+    "provider": "meshmapper", "data": None, "fetched_at": 0.0,
+    "last_error": None, "source": None, "region": None,
+    "generated_at": None, "request_context": expected,
+  })
+  coverage_key_snapshots.clear()
+  coverage_legacy_data.clear()
+  # Quotas belong to keys, not windows. Do not retry a rate-limited key merely
+  # because its data is no longer usable under the current configuration.
+  now = time.time()
+  retry_times = [
+    coverage_key_cooldowns.get(_coverage_key_id(key), 0.0)
+    for key in _meshmapper_api_keys()
+  ]
+  coverage_cache["cooldown_until"] = (
+    min(retry_times) if retry_times and all(t > now for t in retry_times)
+    else 0.0
+  )
+  return False
 
 
 def _normalize_coverage_response(data: Any) -> Tuple[List[Dict[str, Any]], str]:
@@ -637,6 +776,14 @@ def _filter_coverage_by_age(
   return filtered
 
 
+def _coverage_has_filter_error() -> bool:
+  error = coverage_cache.get("last_error")
+  return isinstance(error, dict) and (
+    error.get("error") == "coverage_filters_not_supported"
+    or bool(error.get("filter_errors"))
+  )
+
+
 def _coverage_response_headers(provider: Optional[str] = None) -> Dict[str, str]:
   headers: Dict[str, str] = {}
   provider_value = str(provider or coverage_cache.get("provider") or "").strip().lower()
@@ -645,6 +792,8 @@ def _coverage_response_headers(provider: Optional[str] = None) -> Dict[str, str]
   region_value = str(coverage_cache.get("region") or "").strip().upper()
   if provider_value == "meshmapper" and region_value:
     headers["X-Coverage-Region"] = region_value
+  if provider_value == "meshmapper" and _coverage_has_filter_error():
+    headers["X-Coverage-Warning"] = "coverage_filters_not_supported"
   return headers
 
 def _update_coverage_cache(
@@ -660,6 +809,9 @@ def _update_coverage_cache(
   coverage_cache["cooldown_until"] = 0.0
   coverage_cache["last_error"] = None
   coverage_cache["source"] = source
+  coverage_cache["request_context"] = (
+    _meshmapper_cache_context() if provider == "meshmapper" else None
+  )
   coverage_cache["region"] = (
     str(meta.get("region")).strip().upper()
     if isinstance(meta, dict) and meta.get("region")
@@ -714,6 +866,7 @@ def _load_coverage_cache_file() -> bool:
   coverage_cache["cooldown_until"] = float(payload.get("cooldown_until") or 0.0)
   coverage_cache["last_error"] = payload.get("last_error")
   coverage_cache["source"] = "file"
+  coverage_cache["request_context"] = payload.get("request_context")
   region = payload.get("region")
   coverage_cache["region"] = (
     str(region).strip().upper() if isinstance(region, str) and region.strip() else None
@@ -743,6 +896,9 @@ def _load_coverage_cache_file() -> bool:
     coverage_legacy_data.extend(raw_legacy_data)
   elif not coverage_key_snapshots and data:
     coverage_legacy_data.extend(data)
+  if _is_meshmapper_coverage_url(COVERAGE_API_URL):
+    if not _ensure_meshmapper_cache_context():
+      return False
   print(
     f"[coverage] Loaded cached coverage file {path} entries={len(data)} fetched_at={int(fetched_at_value) if fetched_at_value > 0 else 0}"
   )
@@ -753,7 +909,10 @@ def _save_coverage_cache_file() -> None:
   path = (COVERAGE_CACHE_FILE or "").strip()
   if not path:
     return
-  if not _coverage_cache_has_data() and not coverage_key_cooldowns:
+  if (
+    not _coverage_cache_has_data() and not coverage_key_cooldowns
+    and not coverage_cache.get("last_error")
+  ):
     return
   payload = {
     "provider": coverage_cache.get("provider") or "meshmapper",
@@ -761,6 +920,7 @@ def _save_coverage_cache_file() -> None:
     "fetched_at": float(coverage_cache.get("fetched_at") or 0.0),
     "cooldown_until": float(coverage_cache.get("cooldown_until") or 0.0),
     "last_error": coverage_cache.get("last_error"),
+    "request_context": coverage_cache.get("request_context"),
     "region": coverage_cache.get("region"),
     "generated_at": coverage_cache.get("generated_at"),
     "key_cooldowns": dict(coverage_key_cooldowns),
@@ -881,6 +1041,7 @@ def _coverage_key_id(api_key: str) -> str:
 
 
 async def _sync_meshmapper_coverage_once() -> bool:
+  _ensure_meshmapper_cache_context()
   now = time.time()
   api_keys = _meshmapper_api_keys()
   configured_key_ids = [_coverage_key_id(api_key) for api_key in api_keys]
@@ -894,6 +1055,7 @@ async def _sync_meshmapper_coverage_once() -> bool:
   regions: Set[str] = set()
   generated_at: Optional[float] = None
   retry_times: List[float] = []
+  filter_errors: List[Dict[str, Any]] = []
 
   for index, api_key in enumerate(api_keys):
     key_id = _coverage_key_id(api_key)
@@ -920,7 +1082,23 @@ async def _sync_meshmapper_coverage_once() -> bool:
     except httpx.TimeoutException:
       print(f"[coverage] MeshMapper key {index + 1} sync timeout")
     except httpx.HTTPStatusError as exc:
-      if exc.response.status_code == 429:
+      error_code = None
+      if exc.response.status_code == 400:
+        try:
+          payload = exc.response.json()
+        except ValueError:
+          payload = None
+        if isinstance(payload, dict):
+          error_code = payload.get("error")
+      if error_code == "filters_not_supported":
+        filter_errors.append({
+          "key": index + 1, "error": "filters_not_supported",
+        })
+        print(
+          f"[coverage] MeshMapper key {index + 1} does not support filters; "
+          "use a single-region/group key for windowed coverage"
+        )
+      elif exc.response.status_code == 429:
         cooldown_seconds = _meshmapper_rate_limit_seconds(exc.response)
         cooldown_until = now + cooldown_seconds
         coverage_key_cooldowns[key_id] = cooldown_until
@@ -970,10 +1148,13 @@ async def _sync_meshmapper_coverage_once() -> bool:
     )
     failed_keys = len(api_keys) - len(collections)
     if failed_keys:
-      coverage_cache["last_error"] = {
+      partial_error: Dict[str, Any] = {
         "error": "coverage_partial_failure",
         "failed_keys": failed_keys,
       }
+      if filter_errors:
+        partial_error["filter_errors"] = filter_errors
+      coverage_cache["last_error"] = partial_error
     if retry_times:
       coverage_cache["cooldown_until"] = min(retry_times)
     _save_coverage_cache_file()
@@ -982,6 +1163,12 @@ async def _sync_meshmapper_coverage_once() -> bool:
   if retry_times:
     next_retry = min(retry_times)
     coverage_cache["cooldown_until"] = next_retry
+  if filter_errors:
+    coverage_cache["last_error"] = {
+      "error": "coverage_filters_not_supported",
+      "filter_errors": filter_errors,
+    }
+  elif retry_times:
     coverage_cache["last_error"] = {"error": "coverage_api_rate_limited"}
   else:
     coverage_cache["last_error"] = {"error": "coverage_fetch_error"}
@@ -1117,8 +1304,18 @@ async def _lifespan(_app: FastAPI):
       print(f"[state] failed final save {STATE_FILE}: {exc}")
 
 
+class _MapStaticFiles(StaticFiles):
+  """Prefer the operator's untracked or mounted logo over the packaged one."""
+
+  def lookup_path(self, path: str):
+    result = super().lookup_path(path)
+    if path == "logo.png" and result[1] is None:
+      return super().lookup_path("default-logo.png")
+    return result
+
+
 app = FastAPI(lifespan=_lifespan)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", _MapStaticFiles(directory="static"), name="static")
 # Initialize Turnstile verifier if enabled
 turnstile_verifier: Optional[TurnstileVerifier] = None
 if TURNSTILE_ENABLED and TURNSTILE_SECRET_KEY:
@@ -3105,6 +3302,16 @@ def _check_turnstile_auth(request: Request) -> bool:
 # =========================
 # FastAPI routes
 # =========================
+@app.get("/beacon/node/{public_key}")
+async def beacon_node_link(request: Request, public_key: str):
+  # This is browser navigation, with the same session gate as the map.
+  if not _check_turnstile_auth(request):
+    raise HTTPException(401, "verification_required")
+  target = await resolve_node_url(public_key, BEACON_URL, BEACON_API_URL)
+  return RedirectResponse(
+    target, status_code=302, headers={"Cache-Control": "no-store"})
+
+
 def _markdown_to_policy_html(markdown_text: str) -> str:
   lines = markdown_text.splitlines()
   output: List[str] = []
@@ -3193,7 +3400,6 @@ def root(request: Request):
     replacements = {
       "SITE_TITLE": SITE_TITLE,
       "SITE_DESCRIPTION": SITE_DESCRIPTION,
-      "SITE_ICON": _public_if_root_relative(SITE_ICON),
       "APP_BASE_PATH": APP_BASE_PATH,
       "STATIC_BASE": public_app_path("/static"),
       "TURNSTILE_SITE_KEY": TURNSTILE_SITE_KEY,
@@ -3203,6 +3409,9 @@ def root(request: Request):
       safe_value = html.escape(str(value), quote=True)
       content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+    # Never resolve node names or locations before verification.
+    og, twitter = _social_image_tags(request)
+    content = _apply_branding(content, og, twitter)
     return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
   # Serve map page
@@ -3215,10 +3424,9 @@ def root(request: Request):
       "static/index.html", headers={"Cache-Control": "no-store"}
     )
 
-  og_image_tag, twitter_image_tag, og_url = _map_preview_meta(request, "/")
-
-  content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
-  content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
+  og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
+    request, "/"
+  )
 
   trail_info_suffix = ""
   if TRAIL_LEN > 0:
@@ -3236,8 +3444,6 @@ def root(request: Request):
       SITE_DESCRIPTION,
     "SITE_URL":
       SAFE_OG_URL,
-    "SITE_ICON":
-      _public_if_root_relative(SITE_ICON),
     "APP_BASE_PATH":
       APP_BASE_PATH,
     "MANIFEST_HREF":
@@ -3252,6 +3458,8 @@ def root(request: Request):
       PACKET_ANALYZER_URL,
     "CORESCOPE_URL":
       CORESCOPE_URL,
+    "BEACON_URL":
+      BEACON_URL,
     "QR_CODE_BUTTON_ENABLED":
       str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION":
@@ -3367,6 +3575,9 @@ def root(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+  content = _apply_branding(
+    content, og_image_tag, twitter_image_tag, social_title
+  )
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 
@@ -3387,8 +3598,10 @@ def _preview_tile_url(
   return f"https://tile.openstreetmap.org/{zoom}/{tile_x}/{tile_y}.png"
 
 
+@app.head("/preview.png")
 @app.get("/preview.png")
 async def preview_image(
+  request: Request,
   lat: Optional[float] = Query(None, alias="lat"),
   lon: Optional[float] = Query(None, alias="lon"),
   zoom: Optional[int] = Query(13, alias="zoom"),
@@ -3396,7 +3609,7 @@ async def preview_image(
   theme: Optional[str] = Query("dark", alias="theme"),
 ):
   """
-    Generate a preview image of the map with a pin marker at the specified coordinates.
+    Render the shared coordinates or one visible node by exact public key.
     Returns a PNG image suitable for Open Graph/Twitter card previews.
 
     Marker options:
@@ -3404,9 +3617,26 @@ async def preview_image(
     - red, blue, green, yellow, orange, purple, black, white (simple circle markers)
     - Custom format: color-pin or color (e.g., "blue-pin", "green")
     """
+  if "node" in request.query_params:
+    if not _check_turnstile_auth(request):
+      raise HTTPException(401, "verification_required")
+    target = _preview_node(request)
+    if target is None:
+      return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    _, label, (lat, lon) = target
+    zoom, marker, theme = 13, "blue", "dark"
+    if request.method == "HEAD":
+      # A metadata-only proxy can obtain a title without a snapshot or tiles.
+      return Response(media_type="image/png", headers={
+        "X-Meshmap-Node-Label": quote(label, safe=""),
+        "Cache-Control": "no-store",
+      })
   if lat is None or lon is None:
     # Return a default/error image if coordinates not provided
     return Response(content=b"", status_code=400, media_type="image/png")
+
+  if request.method == "HEAD":
+    return Response(media_type="image/png")
 
   try:
     zoom_val = max(1, min(18, int(zoom) if zoom else 14))
@@ -3531,15 +3761,11 @@ async def preview_image(
       node_radius = 5
       node_color = (86, 198, 255) if theme_str == "dark" else (25, 83, 170)
       node_outline = (15, 15, 15) if theme_str == "dark" else (255, 255, 255)
-      for state in _stable_dict_copy(devices).values():
-        try:
-          dev_lat = float(state.lat)
-          dev_lon = float(state.lon)
-        except Exception:
+      for key, device in _stable_dict_copy(devices).items():
+        point = _preview_point(key, device)
+        if point is None:
           continue
-        if _coords_are_zero(dev_lat, dev_lon
-                           ) or not _within_map_radius(dev_lat, dev_lon):
-          continue
+        dev_lat, dev_lon = point
         dev_px_x, dev_px_y = latlon_to_global_px(dev_lat, dev_lon, zoom_val)
         img_x = width / 2 + (dev_px_x - center_px_x)
         img_y = height / 2 + (dev_px_y - center_px_y)
@@ -3655,14 +3881,10 @@ async def preview_image(
         print(
           f"[preview] Fallback image generation also failed: {fallback_error}"
         )
-        # Only redirect to static image if even fallback fails
-        if SITE_OG_IMAGE and SITE_OG_IMAGE.startswith("http"):
-          from fastapi.responses import RedirectResponse
-
-          print(
-            f"[preview] All image generation failed, redirecting to static OG image: {SITE_OG_IMAGE}"
-          )
-          return RedirectResponse(url=SITE_OG_IMAGE, status_code=302)
+        # Use the same branding as the page if neither PNG can be rendered.
+        image, _ = _static_share_image()
+        if urlsplit(image).path != public_app_path("/preview.png"):
+          return RedirectResponse(url=image, status_code=302)
 
         # Return transparent PNG as last resort
         transparent_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
@@ -3704,10 +3926,9 @@ def map_page(request: Request):
       "static/index.html", headers={"Cache-Control": "no-store"}
     )
 
-  og_image_tag, twitter_image_tag, og_url = _map_preview_meta(request, "/map")
-  content = content.replace("{{OG_IMAGE_TAG}}", og_image_tag)
-  content = content.replace("{{TWITTER_IMAGE_TAG}}", twitter_image_tag)
-
+  og_image_tag, twitter_image_tag, og_url, social_title = _map_preview_meta(
+    request, "/map"
+  )
   trail_info_suffix = ""
   if TRAIL_LEN > 0:
     trail_info_suffix = f" Trails show last ~{TRAIL_LEN} points."
@@ -3720,7 +3941,6 @@ def map_page(request: Request):
     "SITE_TITLE": SITE_TITLE,
     "SITE_DESCRIPTION": SITE_DESCRIPTION,
     "SITE_URL": SAFE_OG_URL,
-    "SITE_ICON": _public_if_root_relative(SITE_ICON),
     "APP_BASE_PATH": APP_BASE_PATH,
     "MANIFEST_HREF": public_app_path("/manifest.webmanifest"),
     "STATIC_BASE": public_app_path("/static"),
@@ -3728,6 +3948,7 @@ def map_page(request: Request):
     "CUSTOM_LINK_URL": CUSTOM_LINK_URL,
     "PACKET_ANALYZER_URL": PACKET_ANALYZER_URL,
     "CORESCOPE_URL": CORESCOPE_URL,
+    "BEACON_URL": BEACON_URL,
     "QR_CODE_BUTTON_ENABLED": str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION": APP_VERSION,
     "ASSET_VERSION": ASSET_VERSION,
@@ -3788,6 +4009,9 @@ def map_page(request: Request):
     safe_value = html.escape(str(value), quote=True)
     content = content.replace(f"{{{{{key}}}}}", safe_value)
 
+  content = _apply_branding(
+    content, og_image_tag, twitter_image_tag, social_title
+  )
   return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 
@@ -4402,17 +4626,31 @@ async def get_coverage():
     now = time.time()
     is_meshmapper = _is_meshmapper_coverage_url(COVERAGE_API_URL)
     if is_meshmapper:
+      _ensure_meshmapper_cache_context()
       if not _coverage_cache_has_data():
         _load_coverage_cache_file()
       if _coverage_cache_has_data():
         age = int(max(0, now - float(coverage_cache.get("fetched_at") or 0.0)))
         source = coverage_cache.get("source") or "cache"
         cached_data = coverage_cache["data"]
-        filtered = _filter_coverage_by_age(cached_data, now=now)
+        # The snapshot was aggregated from the requested observation window.
+        # Its dominant timestamp cannot reconstruct or expire the other pings.
         print(
-          f"[coverage] Serving MeshMapper cached data age={age}s source={source} filtered={len(filtered)}/{len(cached_data)}"
+          f"[coverage] Serving MeshMapper cached data age={age}s "
+          f"source={source} entries={len(cached_data)}"
         )
-        return JSONResponse(filtered, headers=_coverage_response_headers("meshmapper"))
+        return JSONResponse(
+          list(cached_data), headers=_coverage_response_headers("meshmapper")
+        )
+      if _coverage_has_filter_error():
+        raise HTTPException(
+          status_code=503,
+          detail=(
+            "coverage_filters_not_supported: use single-region/group keys; "
+            "for all-time coverage, explicitly disable the age limit and "
+            "remove any URL filters"
+          ),
+        )
       cooldown_until = float(coverage_cache.get("cooldown_until") or 0.0)
       if cooldown_until > now:
         remaining = int(max(1, math.ceil(cooldown_until - now)))
@@ -4576,8 +4814,8 @@ async def ws_endpoint(ws: WebSocket):
 if APP_BASE_PATH:
   _meshmap_fastapi_app = app
 
-  class _AppBasePathStripMiddleware:
-    """Strip APP_BASE_PATH from ASGI scope so routes stay root-relative."""
+  class _AppBasePathMiddleware:
+    """Let Starlette strip the public prefix once, including on mounts."""
 
     def __init__(self, inner_app, prefix: str):
       self.inner_app = inner_app
@@ -4586,19 +4824,13 @@ if APP_BASE_PATH:
     async def __call__(self, scope, receive, send):
       if scope["type"] in ("http", "websocket"):
         path = scope.get("path") or ""
-        pfx = self.prefix
-        if path == pfx or path.startswith(pfx + "/"):
-          scope = dict(scope)
-          new_path = path[len(pfx):] or "/"
-          scope["path"] = new_path
-          raw = scope.get("raw_path")
-          if isinstance(raw, (bytes, bytearray)):
-            try:
-              scope["raw_path"] = new_path.encode("utf-8")
-            except Exception:
-              pass
-          prev = scope.get("root_path") or ""
-          scope["root_path"] = prev + pfx
+        prefix = self.prefix
+        if path == prefix or path.startswith(prefix + "/"):
+          # StaticFiles needs the full path to remove <prefix>/static.
+          # A proxy that already stripped the prefix needs no adjustment.
+          scope = dict(scope, root_path=prefix)
+          if path == prefix:
+            scope["path"] = path + "/"
       await self.inner_app(scope, receive, send)
 
-  app = _AppBasePathStripMiddleware(_meshmap_fastapi_app, APP_BASE_PATH)
+  app = _AppBasePathMiddleware(_meshmap_fastapi_app, APP_BASE_PATH)

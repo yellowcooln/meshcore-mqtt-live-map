@@ -182,8 +182,10 @@ cache-first/offline-capable after the new worker takes control.
 ## Env Notes (Recent Additions)
 - `CUSTOM_LINK_URL` adds a HUD link button; blank hides it.
 - `APP_BASE_PATH` lets the map live under a public subpath such as `/livemap`; when blank, the app behaves as a normal root-hosted site.
-- `PACKET_ANALYZER_URL` adds a legacy external link on Route Details hashes; leave it blank when using `CORESCOPE_URL`.
+- `PACKET_ANALYZER_URL` adds a legacy external link on Route Details hashes; leave it blank when using `CORESCOPE_URL` or `BEACON_URL`.
 - `CORESCOPE_URL` adds CoreScope links in Route Details. Set it to a CoreScope site root such as `https://analyzer.newenglandme.sh`; route hashes use `#/packets/<hash>` when no packet analyzer URL is set, and hop names link to `#/nodes/<pubkey>`.
+- `BEACON_URL` optionally selects Beacon in the same Route Details locations, taking precedence over CoreScope while preserving the explicit legacy packet-link override. Packets open `?tab=Packets&hash=<hash>&analyze=1`; hop names resolve a full public key before opening `?tab=Nodes&node=<uuid>`. See [setup](./howto.md#beacon-and-corescope-links).
+- `BEACON_API_URL` is an optional server-only API base, defaulting to the public Beacon base path plus `/api/v1`. It supports operator-controlled origins behind public edge challenges without exposing the private address to visitors or forwarding map credentials.
 - `QR_CODE_BUTTON_ENABLED` shows a `Generate QR Code` button in node popups; it opens a theme-aware MeshCore-compatible contact QR modal and defaults to `false`.
 - `PEERS_DEFAULT_LIMIT` controls the default number of peers returned by `/peers/{device_id}` when no `?limit=` is passed; default `8`.
 - `PEERS_DEFAULT_OPEN` controls whether the Peers tool starts active on page load; default `false`.
@@ -284,10 +286,12 @@ cache-first/offline-capable after the new worker takes control.
 - Coverage tool only appears when `COVERAGE_API_URL` is set; it supports both the legacy `/get-samples` format and MeshMapper `coverage.php` grid-square responses.
 - Polygon boundary mode uses the same filter for devices, routes, and history, so the visible map and stored history window stay consistent.
 - Use `map_boundary.example.json` for the file format and either `tools/map-boundary-builder.html` or [https://yellowcooln.com/map-boundary-builder/](https://yellowcooln.com/map-boundary-builder/) to generate a polygon JSON file outside the live app.
-- MeshMapper-only coverage envs are `COVERAGE_API_KEY`, `COVERAGE_MAX_AGE_DAYS`, `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS`, `COVERAGE_CACHE_FILE`, and `COVERAGE_SYNC_INTERVAL_SECONDS`; the legacy coverage map does not use them.
+- MeshMapper-only coverage envs are `COVERAGE_API_KEY`, `COVERAGE_API_KEYS`, `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS`, `COVERAGE_CACHE_FILE`, and `COVERAGE_SYNC_INTERVAL_SECONDS`. Both providers use `COVERAGE_MAX_AGE_DAYS`: MeshMapper applies it upstream before aggregation; legacy maps filter individual samples locally.
 - MeshMapper coverage is synced server-side into a local cache file and served from that file to users; it also uses a cooldown after HTTP 429 rate-limit responses.
 - MeshMapper viewport refresh now reuses the cached expanded rectangles and only attaches or detaches visible ones, which avoids the old lag from rebuilding the full visible coverage set on every map move.
-- Coverage responses are filtered by `COVERAGE_MAX_AGE_DAYS` before they reach the map; default is `30` days, while MeshMapper can still keep the full downloaded dataset in its local cache file.
+- The default coverage observation window is `30` days. MeshMapper caches already-windowed snapshots, not an all-time aggregate to filter by its dominant timestamp. Snapshot classifications remain those of the last successful sync until the next sync; visitor requests do not query upstream.
+- Changing the window, URL or configured keys invalidates incompatible cached data, including pre-upgrade caches without window provenance, but preserves per-key quota state. A missing valid snapshot returns `503 coverage_cache_empty`, or `429` during cooldown.
+- MeshMapper multi-region keys reject date filters. Without usable cached data this yields `503 coverage_filters_not_supported`; usable filtered snapshots and successful keys remain available with `X-Coverage-Warning: coverage_filters_not_supported`. The app never silently disables the age limit. See [coverage setup](howto.md#coverage-observation-windows).
 - Weather is a right-side tool panel with per-layer toggles:
   - Radar toggle controls RainViewer tile layer visibility.
   - Wind toggle controls arrow sampling/rendering and refresh polling.
@@ -295,7 +299,7 @@ cache-first/offline-capable after the new worker takes control.
 - Trail text in the HUD is only shown when `TRAIL_LEN > 0`; `TRAIL_LEN=0` disables trails entirely. `TRAIL_MAX_SEGMENT_KM` splits visual trails across large coordinate jumps so moved repeaters do not draw stale cross-map lines.
 - Hide Nodes toggle hides markers, trails, heat, routes, and history layers.
 - Heat toggle can hide the heatmap; it defaults on and the button turns green when heat is off.
-- HUD logo uses `SITE_ICON`; if unset or broken it falls back to a small “Map” badge so the toggle still works.
+- The HUD uses `SITE_ICON`, defaulting to `/static/logo.png`. If an image fails to load, a small “Map” badge keeps the toggle usable.
 - History line weight was reduced for improved readability.
 - Propagation overlay keeps heat/routes/trails/markers above it after render; the panel lives on the right and retains the last render until you generate a new one.
 - Propagation origin markers can be removed individually by clicking them.
@@ -305,10 +309,12 @@ cache-first/offline-capable after the new worker takes control.
 - Devices that remain MQTT-online keep their last known map position until MQTT presence expires, even if fresh location packets stop arriving.
 - `MQTT_ONLINE_FORCE_NAMES` can force named nodes to show as MQTT online regardless of last seen.
 - PWA install support is enabled via `/manifest.webmanifest` and a service worker at `/sw.js`.
-- Preview image (`/preview.png`) renders in-bounds device dots for shared links.
+- `/preview.png?node=<full-public-key>` renders a 1200 × 630 map at zoom 13 with a blue marker on the visible node and dots for nearby visible nodes. It accepts only an exact 64-digit hexadecimal key. Unknown, hidden or unmapped keys return 404 without a tile lookup. Coordinate previews continue to accept `lat`, `lon` and `zoom`.
+- A `HEAD` request for a node preview returns the percent-encoded display label in `X-Meshmap-Node-Label` without rendering tiles. Both methods follow the map's Turnstile check for node lookups. A reverse proxy that supplies its own share cards must support the node image URL as well as coordinate URLs.
 - Route lines prefer known neighbor pairs (including overrides) before falling back to closest-hop selection.
 - Clicking the HUD logo hides/shows the left panel while tool panels stay open.
 - Share button copies a URL with the current view + toggles (including HUD visibility).
+- Popup Copy repeater/node link copies only the current origin/path and `?node=<full-public-key>`, removing all other query parameters and fragments. It does not copy view settings or authentication parameters. The recipient's target role is shown for that visit without changing saved role preferences.
 - Direct node links can target a specific node/repeater with `node`, `repeater`, `device`, `device_id`, `public_key`, or `pubkey` in the URL.
 - Optional custom HUD link appears when `CUSTOM_LINK_URL` is set.
 - Update banner shows when `GIT_CHECK_ENABLED=true` and the repo is behind; users can dismiss it per remote SHA.
@@ -460,14 +466,16 @@ Turnstile protection (prod-only):
 Site metadata (page title + embeds):
 - `SITE_TITLE`
 - `SITE_DESCRIPTION`
-- `SITE_OG_IMAGE` (optional; leave blank to omit embed image)
+- `SITE_OG_IMAGE` (optional social banner; leave blank to use `SITE_ICON`). A generated map for a visible node or coordinates takes priority. A missing or hidden node alone gets the same branding as an ordinary site link.
 - `SITE_URL` (public URL)
 - `APP_BASE_PATH` (optional public subpath such as `/livemap`; leave blank for normal root hosting)
-- `SITE_ICON`
+- `SITE_ICON` (public image URL or app path; blank defaults to `/static/logo.png`, using the operator’s file before the bundled logo). See [site icon and link previews](howto.md#site-icon-and-link-previews).
 - `SITE_FEED_NOTE`
 - `CUSTOM_LINK_URL` (optional extra HUD link; hidden when blank)
-- `PACKET_ANALYZER_URL` (optional legacy analyzer base URL for Route Details hashes; leave blank when using `CORESCOPE_URL`)
+- `PACKET_ANALYZER_URL` (optional legacy analyzer base URL for Route Details hashes; leave blank when using `CORESCOPE_URL` or `BEACON_URL`)
 - `CORESCOPE_URL` (optional CoreScope base URL; e.g. `https://analyzer.newenglandme.sh`; Route Details hashes link to `#/packets/<hash>` when `PACKET_ANALYZER_URL` is blank, and hop names link to `#/nodes/<pubkey>`)
+- `BEACON_URL` (optional public Beacon web base; default blank/off; takes precedence over CoreScope for packet/hop links; preserves deployment subpaths and region query context)
+- `BEACON_API_URL` (optional server-only Beacon API base including `/api/v1`; default is the public Beacon base path plus `/api/v1`, with its query removed; used only for on-click exact-key node lookup)
 - `QR_CODE_BUTTON_ENABLED` (show a `Generate QR Code` button in node popups that opens a theme-aware MeshCore-compatible contact QR modal; default `false`)
 - `PEERS_DEFAULT_LIMIT` (optional default number of incoming/outgoing peers returned by `/peers/{device_id}`; default `8`)
 - `PEERS_DEFAULT_OPEN` (optional `true`/`false`; opens the Peers tool active on page load when `true`; default `false`)
@@ -495,7 +503,7 @@ Coverage layer:
 - `COVERAGE_API_URL` (legacy coverage-map base URL, or `https://meshmapper.net`; button hidden when blank)
 - `COVERAGE_API_KEY` (MeshMapper only; optional single key for `https://meshmapper.net/coverage.php`; not used by legacy coverage maps)
 - `COVERAGE_API_KEYS` (MeshMapper only; optional comma-separated replacement for `COVERAGE_API_KEY`. Each key is fetched independently, then coverage squares are merged and duplicate squares are removed. Set `COVERAGE_API_URL=https://meshmapper.net` rather than embedding a key in the URL.)
-- `COVERAGE_MAX_AGE_DAYS` (MeshMapper only; default `30`; only coverage from the last N days is sent to the map, while MeshMapper can still cache the full upstream dataset locally; not used by legacy coverage maps)
+- `COVERAGE_MAX_AGE_DAYS` (default `30`; positive whole days use MeshMapper `f_days`, fractional days use a millisecond `f_dstart`; existing URL constraints are preserved. `0` or a finite negative value disables the app-added age filter, not explicit URL filters. MeshMapper needs region/group keys for date filtering; legacy maps keep local sample filtering.)
 - `COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS` (MeshMapper only; fallback cooldown after HTTP 429 if the API does not report `resets_in_hours`)
 - `COVERAGE_CACHE_FILE` (MeshMapper only; local JSON file served to users after server-side sync)
 - `COVERAGE_SYNC_INTERVAL_SECONDS` (MeshMapper only; how often the server refreshes the local coverage cache file, default hourly)
@@ -510,7 +518,7 @@ Weather overlay:
 - `WEATHER_RADAR_ENABLED`:
   master switch for radar support. If both `WEATHER_RADAR_ENABLED=false` and `WEATHER_WIND_ENABLED=false`, the Weather button is hidden.
 - `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED`:
-  set `true` to keep radar inside the country around the map center; set `false` for unrestricted radar tiles.
+  set `true` to limit radar tiles to the bounding box of the country around the map center. The built-in lookup converts country codes locally without an API key. It still needs an internet connection for reverse geocoding and boundary data. If the lookup fails, radar loads without the limit. The default is `false`.
 - `WEATHER_RADAR_COUNTRY_LOOKUP_URL`:
   keep default (`/weather/radar/country-bounds`) unless you run your own country-bounds endpoint.
 - `WEATHER_WIND_ENABLED`:
@@ -637,6 +645,12 @@ https://your-host/api/nodes?token=YOUR_TOKEN&mode=full
 
 Each node includes:
 `public_key`, `name`, `device_role` (1/2/3), `last_seen` (ISO), `timestamp` (epoch), and `location` with `latitude`/`longitude`.
+
+Beacon browser navigation (not a data API):
+- `GET /beacon/node/{public_key}` accepts a complete 64-hex key and returns a `302` to the configured Beacon node page after exact-key resolution.
+- Uses the same Turnstile browser session as the map when enabled; it does not accept a browser cookie as a general API credential.
+- Returns `400` for invalid keys, `404` for an unknown Beacon node, `401` for a missing/expired map session, `503` for disabled/misconfigured/busy lookup, and `502` for an unavailable or invalid upstream response. It does not redirect failed lookups to guessed identities.
+- The endpoint is prefixed by `APP_BASE_PATH` like other map routes. Successful redirects are `Cache-Control: no-store`; the API origin and map credentials are not sent to the redirect target.
 
 Peer summary:
 - `GET /peers/{device_id}?token=YOUR_TOKEN`

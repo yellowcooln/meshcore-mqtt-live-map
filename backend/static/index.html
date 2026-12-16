@@ -14,19 +14,18 @@
   <link rel="manifest" href="{{MANIFEST_HREF}}" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta property="og:title" content="{{SITE_TITLE}}" />
+  <meta property="og:title" content="{{SOCIAL_TITLE}}" />
   <meta property="og:description" content="{{SITE_DESCRIPTION}}" />
   <meta property="og:type" content="website" />
   {{OG_IMAGE_TAG}}
   <meta property="og:url" content="{{SITE_URL}}" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="{{SITE_TITLE}}" />
+  <meta name="twitter:title" content="{{SOCIAL_TITLE}}" />
   <meta name="twitter:description" content="{{SITE_DESCRIPTION}}" />
   {{TWITTER_IMAGE_TAG}}
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="{{STATIC_BASE}}/vendor/maplibre/maplibre-gl.css"
-    integrity="sha384-S+OnE5M4U3Qc2nR0RgljGrVs06xqfRg8L7uFk/pOF5+sRuSDG4oKkqKZmFrx7w09"
+    integrity="sha384-JF+nm1xJ1Wse+O5mj+7zpKoPWmNhYx6UJf/zX+dqkO6GfbdjW/xnduVFSSPStPdA"
     crossorigin="anonymous" />
   <link rel="stylesheet" href="{{STATIC_BASE}}/styles.css?v={{ASSET_VERSION}}" />
 </head>
@@ -61,6 +60,7 @@
   data-coverage-api-url="{{COVERAGE_API_URL}}" data-custom-link-url="{{CUSTOM_LINK_URL}}"
   data-packet-analyzer-url="{{PACKET_ANALYZER_URL}}"
   data-corescope-url="{{CORESCOPE_URL}}"
+  data-beacon-url="{{BEACON_URL}}"
   data-qr-code-button-enabled="{{QR_CODE_BUTTON_ENABLED}}"
   data-app-version="{{APP_VERSION}}"
   data-weather-radar-enabled="{{WEATHER_RADAR_ENABLED}}"

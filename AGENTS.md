@@ -1,12 +1,13 @@
 # Repository Guidelines
 
-Current version: `1.10.0` (see `VERSIONS.md`).
+Current version: `1.10.5` (see `VERSIONS.md`).
 
 ## Project Structure & Module Organization
 - `backend/app.py` wires FastAPI routes, MQTT lifecycle, and websocket broadcast flow.
 - `backend/config.py` centralizes env configuration.
 - `backend/state.py` holds shared in-memory state + dataclasses.
 - `backend/decoder.py` contains payload parsing, multibyte MeshCore decoding, and route helpers.
+- `backend/beacon.py` performs bounded on-click full-key lookups for optional Beacon node links; `BEACON_API_URL` stays server-side.
 - `backend/los.py` contains LOS math + elevation fetch helpers.
 - `backend/history.py` handles 24h route history persistence/cleanup.
 - `backend/static/index.html` is the HTML shell + template placeholders.
@@ -19,7 +20,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - `deploy/` contains image-based examples for compose, Swarm, and Kubernetes.
 - `data/` stores persisted state (`state.json`), route history (`route_history.jsonl`), role overrides (`device_roles.json`), and optional neighbor overrides (`neighbor_overrides.json`).
 - `.env` holds dev runtime settings; `.env.example` mirrors template defaults.
-- `VERSION.txt` tracks the current version (now `1.10.0`); append changes in `VERSIONS.md`.
+- `VERSION.txt` tracks the current version (now `1.10.5`); append changes in `VERSIONS.md`.
 
 ## Build, Test, and Development Commands
 - `docker compose up -d --build` rebuilds and restarts the backend (preferred workflow).
@@ -77,6 +78,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
   `AUTO_NEIGHBOR_ACTIVE_DAYS`, `AUTO_NEIGHBOR_MIN_EDGE_COUNT`, and
   `AUTO_NEIGHBOR_REFRESH_SECONDS`.
 - Optional custom HUD link appears when `CUSTOM_LINK_URL` is set.
+- `BEACON_URL` selects Beacon for Route Details packet/hop links ahead of CoreScope; the explicit legacy packet-analyzer URL still overrides hashes. Blank keeps existing behavior. See the setup guide before configuring a protected instance's API origin.
 - Update banner uses `GIT_CHECK_ENABLED` (compare local vs upstream) with `GIT_CHECK_PATH` pointing at a git repo.
 - `GIT_CHECK_FETCH` controls whether the server fetches before comparing; `GIT_CHECK_INTERVAL_SECONDS` sets the recheck interval.
 - Route history modes default to `path` via `ROUTE_HISTORY_ALLOWED_MODES`.
@@ -126,7 +128,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - Propagation render stays visible until a new render; origin changes only mark it dirty.
 - Propagation now has an adjustable TX antenna gain (dBi) control, and Rx AGL defaults to 1m.
 - LOS and Propagation remain separate tools on the same map so route obstruction checks and RF coverage planning can be used together without sharing one combined panel state.
-- Preview image endpoint renders in-bounds device dots for shared links.
+- Preview images render only visible in-bounds dots. Compact cards resolve a single exact public key, not a prefix or name. Keep shared URLs free of credentials.
 - Peers tool opens a right-side panel showing incoming/outgoing neighbors (counts + %) based on rolling peer-history buckets; selecting a node draws peer lines on the map.
 - Peers panel title uses the selected node name, keeps `24h window` under the title, and compact Incoming/Outgoing headings show Rx/Tx packet totals, unique peer counts, and blue/purple line hints; `PEERS_DEFAULT_OPEN=true` starts the Peers tool active on page load.
 - Peer-history buckets are also updated from route `point_ids` when a hop cannot be drawn as a visible segment, so peer counts still reflect real adjacency for non-drawable hops.
@@ -136,6 +138,7 @@ Current version: `1.10.0` (see `VERSIONS.md`).
 - Clicking the logo toggles the left HUD panel while LOS/Propagation panels remain open.
 - Node popups do not auto-pan; dragging the map won’t snap back to keep a popup in view.
 - Node popups let users click the short key under the node name to copy the full public key, copy a direct node/repeater map link, and can optionally show a MeshCore-compatible contact QR modal for that node with the node name plus a clickable truncated key that still copies the full public key.
+- Popup map links contain only `node=<full-key>` at the current origin/path. Share remains the full-view link. Node-link focus can reveal the target's role for the current visit without persisting that role override.
 - MQTT disconnect handler tolerates extra Paho args so the loop doesn’t crash; reconnects resume ingest.
 - Share button copies a URL with `lat`, `lon`, `zoom`, `layer`, `history`, `heat`, `coverage`, `weather`, `labels`, `nodes`, `legend`, `menu`, `units`, `history_filter`, `route_bytes`, and `history_bytes` params.
 - Route display can now be filtered from the HUD by path-hash byte width (`All`, `1-byte`, `2-byte`, `3-byte`, or checkbox combinations), and the same filter applies to route lines, hop markers, and Route Details.

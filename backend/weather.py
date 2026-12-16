@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, List, Optional
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
+from country_codes import ISO_ALPHA3_BY_ALPHA2
 from decoder import _normalize_lat_lon
 
 _radar_country_bounds_cache: Dict[str, Dict[str, Any]] = {}
@@ -145,10 +146,17 @@ def create_weather_router(
         reverse_resp.raise_for_status()
         reverse_data = reverse_resp.json()
 
-        iso2 = str(reverse_data.get("countryCode") or "").strip().upper()
+        code = str(reverse_data.get("countryCode") or "").strip()
         country_name = str(reverse_data.get("countryName") or "").strip()
-        if not iso2:
+        if not code:
           raise HTTPException(status_code=404, detail="country_not_found")
+        # Unicode uppercasing can otherwise turn a non-ISO value into a code.
+        iso2 = code.upper() if code.isascii() else ""
+        iso3 = ISO_ALPHA3_BY_ALPHA2.get(iso2)
+        if not iso3:
+          raise HTTPException(
+            status_code=502, detail="country_iso_lookup_failed"
+          )
 
         now = time.time()
         cache_key = f"{lat_val:.2f},{lon_val:.2f}"
@@ -156,18 +164,6 @@ def create_weather_router(
         if cached and now - float(cached.get("ts", 0.0)
                                  ) <= _RADAR_COUNTRY_BOUNDS_CACHE_TTL_SECONDS:
           return cached.get("payload")
-
-        iso_resp = await client.get(
-          f"https://restcountries.com/v3.1/alpha/{iso2}",
-          params={"fields": "cca3"},
-        )
-        iso_resp.raise_for_status()
-        iso_data = iso_resp.json()
-        if isinstance(iso_data, list):
-          iso_data = iso_data[0] if iso_data else {}
-        iso3 = str((iso_data or {}).get("cca3") or "").strip().upper()
-        if not iso3:
-          raise HTTPException(status_code=502, detail="country_iso_lookup_failed")
 
         boundary_resp = await client.get(
           f"https://www.geoboundaries.org/api/current/gbOpen/{iso3}/ADM0/"

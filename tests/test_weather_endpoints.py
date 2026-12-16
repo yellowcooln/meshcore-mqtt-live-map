@@ -1,6 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
 
 import app
+from country_codes import ISO_ALPHA3_BY_ALPHA2
 import weather
 
 
@@ -69,16 +71,30 @@ def test_weather_country_bounds_requires_prod_token(monkeypatch):
   assert response.json().get("detail") == "unauthorized"
 
 
-def test_weather_country_bounds_success_and_cache(monkeypatch):
+def test_bundled_iso_country_codes():
+  codes = ISO_ALPHA3_BY_ALPHA2
+  assert len(codes) == len(set(codes.values())) == 249
+  for two, three in codes.items():
+    assert len(two) == 2 and len(three) == 3
+    for s in (two, three):
+      assert s.isascii() and s.isalpha() and s.isupper()
+  for two, three in {
+    "GB": "GBR", "DE": "DEU", "AU": "AUS", "CA": "CAN", "JP": "JPN",
+    "ZA": "ZAF", "BR": "BRA", "PR": "PRI", "AX": "ALA", "AQ": "ATA",
+  }.items():
+    assert codes[two] == three
+
+
+@pytest.mark.parametrize("code", ["US", " us "])
+def test_weather_country_bounds_success_and_cache(monkeypatch, code):
   monkeypatch.setattr(app, "PROD_MODE", False)
-  weather._radar_country_bounds_cache.clear()
+  monkeypatch.setattr(weather, "_radar_country_bounds_cache", {})
 
   calls = []
   responses = {
     "https://api.bigdatacloud.net/data/reverse-geocode-client": _DummyResponse(
-      {"countryCode": "US", "countryName": "United States"}
+      {"countryCode": code, "countryName": "United States"}
     ),
-    "https://restcountries.com/v3.1/alpha/US": _DummyResponse([{"cca3": "USA"}]),
     "https://www.geoboundaries.org/api/current/gbOpen/USA/ADM0/": _DummyResponse(
       {"simplifiedGeometryGeoJSON": "https://example.test/usa.geo.json"}
     ),
@@ -119,21 +135,53 @@ def test_weather_country_bounds_success_and_cache(monkeypatch):
     params={"lat": "42.3601", "lon": "-71.0589"},
   )
 
-  assert first.status_code == 200
+  assert first.status_code == 200, first.json()
   assert second.status_code == 200
   payload = first.json()
   assert payload["country_code"] == "US"
   assert payload["country_iso3"] == "USA"
   assert payload["source"] == "bigdatacloud+geoboundaries"
-  assert "bounds" in payload
+  assert payload["boundingbox"] == [41.8, 43.0, -72.2, -70.0]
+  assert payload["bounds"] == {
+    "south": 41.8, "north": 43.0, "west": -72.2, "east": -70.0
+  }
   assert payload == second.json()
 
-  call_urls = [url for url, _params in calls]
-  assert call_urls.count(
-    "https://api.bigdatacloud.net/data/reverse-geocode-client"
-  ) == 2
-  assert call_urls.count("https://restcountries.com/v3.1/alpha/US") == 1
-  assert call_urls.count(
-    "https://www.geoboundaries.org/api/current/gbOpen/USA/ADM0/"
-  ) == 1
-  assert call_urls.count("https://example.test/usa.geo.json") == 1
+  reverse = "https://api.bigdatacloud.net/data/reverse-geocode-client"
+  assert [url for url, _params in calls] == [
+    reverse,
+    "https://www.geoboundaries.org/api/current/gbOpen/USA/ADM0/",
+    "https://example.test/usa.geo.json",
+    reverse,
+  ]
+
+
+@pytest.mark.parametrize(
+  "country_code, status, detail",
+  [
+    (None, 404, "country_not_found"),
+    (" ", 404, "country_not_found"),
+    ("ZZ", 502, "country_iso_lookup_failed"),
+    ("USA", 502, "country_iso_lookup_failed"),
+    ("u\u017f", 502, "country_iso_lookup_failed"),
+  ],
+)
+def test_unmapped_country_stops_before_boundaries(
+  monkeypatch, country_code, status, detail
+):
+  monkeypatch.setattr(app, "PROD_MODE", False)
+  monkeypatch.setattr(weather, "_radar_country_bounds_cache", {})
+  reverse = "https://api.bigdatacloud.net/data/reverse-geocode-client"
+  calls = []
+  responses = {reverse: _DummyResponse({"countryCode": country_code})}
+  monkeypatch.setattr(
+    weather.httpx, "AsyncClient",
+    lambda **kwargs: _DummyAsyncClient(calls, responses),
+  )
+  response = TestClient(app.app).get(
+    "/weather/radar/country-bounds", params={"lat": 42.25, "lon": -71.2}
+  )
+  assert response.status_code == status
+  assert response.json() == {"detail": detail}
+  assert [url for url, _ in calls] == [reverse]
+  assert not weather._radar_country_bounds_cache

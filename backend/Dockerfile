@@ -1,13 +1,13 @@
-FROM node:24.23.0-trixie-slim AS node-assets
+FROM node:24.24.0-trixie-slim AS node-assets
 WORKDIR /assets
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
 RUN npm ci --omit=dev --no-audit --fund=false \
   && npm run build:assets
 
-FROM python:3.15.2-slim
+FROM python:3.15.3-slim
 
-ARG APP_VERSION=1.10.0
+ARG APP_VERSION=1.10.5
 ENV APP_VERSION=${APP_VERSION}
 
 WORKDIR /app

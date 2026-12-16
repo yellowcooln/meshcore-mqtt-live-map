@@ -53,6 +53,7 @@ Routes come from decoded packet paths, not a survey of every possible RF link. M
 
 - [Aus Eastern Mesh](https://map.eastmesh.au/)
 - [Bayreuth](https://map.meshcorebayreuth.de/)
+- [Meshat.se Swedish Instance](https://meshcore2.meshat.se)
 - [Southern Poland](https://mcmap.cheaterenator.trade/)
 
 Community deployments may run different versions and configurations.
@@ -142,19 +143,67 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 | `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker address and subscriber credentials. |
 | `MQTT_TRANSPORT`, `MQTT_WS_PATH`, `MQTT_TLS`, `MQTT_CA_CERT` | TCP/WebSocket and TLS settings. Keep `MQTT_TLS_INSECURE=false` normally. |
 | `MQTT_TOPIC` | Subscription topic; comma-separated subscriptions are supported. |
-| `SITE_TITLE`, `SITE_URL`, `SITE_ICON` | Site identity, public URL, and icon. |
+| `SITE_TITLE`, `SITE_URL`, `SITE_ICON` | Site identity, public URL, and logo for the map, installed app, and ordinary link previews. |
+| `SITE_OG_IMAGE` | Optional [social banner](./howto.md#site-icon-and-link-previews) instead of the icon. Node and coordinate previews still show the map. |
 | `MAP_START_LAT`, `MAP_START_LON`, `MAP_START_ZOOM` | Initial map view. |
 | `MAP_RADIUS_KM`, `MAP_BOUNDARY_MODE`, `MAP_BOUNDARY_FILE` | Radius or polygon filtering. |
 | `MAP_DEFAULT_LAYER`, `DISTANCE_UNITS` | Starting map layer and km/mi units. |
 | `PROD_MODE`, `PROD_TOKEN`, `TURNSTILE_ENABLED` | Production access controls and optional visitor verification. |
 | `ROUTE_HISTORY_ENABLED`, `ROUTE_HISTORY_HOURS` | Route-history visibility and retention. Peers remain independent. |
 | `COVERAGE_API_URL`, `COVERAGE_API_KEY`, `COVERAGE_API_KEYS` | Optional coverage integration and MeshMapper keys. |
-| `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional weather layers. |
+| `COVERAGE_MAX_AGE_DAYS`, `COVERAGE_SYNC_INTERVAL_SECONDS` | Coverage observation window (30 days by default) and MeshMapper refresh interval (hourly). |
+| `WEATHER_RADAR_ENABLED`, `WEATHER_WIND_ENABLED` | Optional radar and wind overlays. The default providers need no API key. |
+| `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED` | Limit radar tiles to the country bounding box around the map center. Off by default; no additional key required. |
+| `BEACON_URL`, `BEACON_API_URL`, `CORESCOPE_URL` | Optional packet/node analyzer links. Beacon's API override is server-only. |
 | `BACKUP_ENABLED`, `BACKUP_INTERVAL_SECONDS`, `BACKUP_RETENTION_DAYS` | Automatic state backups; disabled in the template. |
 
 Dark maps use keyless OpenFreeMap. CARTO is optional for satellite labels and server-generated dark social previews, not a prerequisite for the interactive dark map. See [optional CARTO configuration](./howto.md#optional-carto-key-for-satellite-labels-and-dark-previews).
 
 **Production authentication:** Turnstile is active only with `PROD_MODE=true`. Its browser authentication covers map/WebSocket sessions; protected API endpoints still require `PROD_TOKEN`. A browser verification cookie is not an API credential. See [production access](./docs.md#production-token).
+
+### Coverage age windows
+
+For MeshMapper, configure `.env` with a single-region or group integration key:
+
+```env
+COVERAGE_API_URL=https://meshmapper.net
+COVERAGE_API_KEY=your_region_or_group_key
+COVERAGE_MAX_AGE_DAYS=30
+COVERAGE_SYNC_INTERVAL_SECONDS=3600
+```
+
+The observation window is applied **before** MeshMapper aggregates its grids,
+so older high-priority pings cannot hide newer coverage. Use `COVERAGE_API_KEYS`
+for several independent region/group keys. MeshMapper's multi-region **keys**
+do not support date filters; they are different from group keys. Unsupported
+filters produce an explicit error, never a silent all-time fallback.
+
+Set the age to `0` only when you want all-time coverage. Recreate the service
+after changing `.env`; a restart alone does not reload its environment. Old or
+different-window MeshMapper caches require a fresh sync, and valid per-key
+snapshots remain available during partial failures. See
+[coverage setup and upgrade notes](./howto.md#coverage-observation-windows).
+
+### Beacon and CoreScope links
+
+Analyzer links are optional. To use Beacon, add this to `.env`:
+
+```env
+BEACON_URL=https://beacon.example.org/
+```
+
+Route Details packet hashes open Beacon's packet analyzer, and hop names open
+its node details. A configured Beacon takes precedence over CoreScope;
+`PACKET_ANALYZER_URL` still overrides packet links only. Leave `BEACON_URL`
+blank to retain existing CoreScope behavior. See the
+[analyzer setup guide](./howto.md#beacon-and-corescope-links) for the optional
+server-only `BEACON_API_URL`, protected instances, and applying changes.
+
+Node popups copy compact `?node=<full-public-key>` permalinks, without the
+sender's map preferences or authentication parameters. The separate Share
+button still copies the complete current view. For a visible node with a
+known location, the short link also previews its name and a map centered
+on it. No additional map key is required.
 
 ## Updates and persistence
 

@@ -183,6 +183,28 @@ Authentication summary:
 - If you use subscriber role `3`, some metadata fields are filtered out.
   Role `2` is the recommended default for maps.
 
+### Site icon and link previews
+
+Set `SITE_ICON` once in the map's `.env` to brand the map, browser tab,
+verification page, installed app and ordinary chat previews:
+
+```env
+SITE_ICON=https://example.com/mesh.png
+SITE_OG_IMAGE=
+```
+
+Use a public image URL or an app path such as `/static/logo.png`. The app
+adds `APP_BASE_PATH` to local paths, so leave the prefix out. For a local
+logo, supply `backend/static/logo.png` in a source build or mount a PNG at
+`/app/static/logo.png` in Docker. Without a custom logo the map serves the
+bundled radio icon. Recreate the service after changing `.env` or mounts
+(`docker compose up -d --force-recreate meshmap`).
+
+Set `SITE_OG_IMAGE` only if you want a different banner for link previews.
+A visible node or shared location still gets a generated map. If a proxy
+serves its own cards, update its branding separately. Chat clients can
+cache older previews.
+
 <a id="get-and-configure-a-carto-api-key-for-dark-mode"></a>
 
 ### Optional CARTO key for satellite labels and dark previews
@@ -267,7 +289,69 @@ Notes:
 - the default compose setup mounts `./backup:/backup`
 - live state stays under `/data`; backups stay under `/backup`
 
-Optional packet analyzer link base (used for Route Details hashes):
+### Beacon and CoreScope links
+
+Analyzer integration is display/navigation only: it does not change MQTT
+ingest, node retention, route resolution, or history. Both integrations are
+optional and `BEACON_URL` defaults to blank. To select Beacon, set the public
+web URL in the deployment's `.env`:
+
+```env
+BEACON_URL=https://beacon.example.org/
+# Optional server-only API base; normally leave blank.
+BEACON_API_URL=
+```
+
+Use an absolute `http://` or `https://` URL without credentials or a fragment.
+Trailing slashes are accepted. A deployment subpath is preserved. Quote values
+containing query parameters, for example
+`BEACON_URL="https://beacon.example.org/?iata=BOS"`, to retain region context.
+Use the uppercase environment names exactly as shown.
+
+- Packet hashes in Route Details open `?tab=Packets&hash=<hash>&analyze=1`.
+- Hop names use the full public key to resolve Beacon's instance-local UUID,
+  then open `?tab=Nodes&node=<uuid>`. No prefix/name guessing is used.
+- The map makes one read-only lookup only when a hop link is opened, not during
+  packet processing or map loading. Lookups have a five-second total deadline,
+  a 64 KiB response limit, and four concurrent slots per process.
+- By default, lookup uses the public base path plus `/api/v1`, without the
+  public URL's query. If an edge challenge blocks server-side requests, set
+  `BEACON_API_URL` to an operator-controlled reachable API base, such as
+  `http://beacon.internal:8080/api/v1`. This address stays server-side; the
+  visitor is still redirected to `BEACON_URL`. Do not disable site protection.
+- Lookup requests do not forward map cookies or authentication headers and do
+  not follow upstream redirects. An unavailable API or missing node returns
+  an explicit error instead of linking to another node.
+- The node-navigation endpoint uses the map's browser Turnstile session when
+  protection is enabled. This does not alter protected API-token rules.
+- With both providers configured, valid Beacon links take precedence over
+  CoreScope. A nonblank legacy `PACKET_ANALYZER_URL` still overrides packet
+  links only. Clearing `BEACON_URL` retains the existing CoreScope behavior.
+
+After changing `.env`, rebuild if using a source checkout, then recreate the
+service so the new environment is loaded:
+
+```sh
+# Source installations only:
+docker compose build meshmap
+# Source or prebuilt-image installations:
+docker compose up -d --no-build --pull never --force-recreate meshmap
+```
+
+Node popups now copy only the current map origin/path and
+`?node=<full-public-key>`. The target is focused when its data arrives, using
+the recipient's own view preferences. A hidden target role is revealed for
+that visit without rewriting saved role filters. The separate Share button
+still includes view coordinates, zoom, layers, filters, and toggles. Existing
+long links and supported node-query aliases remain accepted.
+
+When checking a compact link in chat, verify both the title and the actual
+`/preview.png?node=…` image. The map server uses the node’s reported position,
+not the sender’s viewport. If a proxy generates social cards, configure it to
+request only the preview, never the map token or the full snapshot. A cached
+chat preview may outlive the device or keep showing its previous position.
+
+Other optional analyzer and map controls:
 
 ```env
 PACKET_ANALYZER_URL=
@@ -308,10 +392,11 @@ Optional: enable the coverage layer by setting `COVERAGE_API_URL` (the Coverage 
 
 ```env
 COVERAGE_API_URL=https://coverage.example.com
-# The envs below are MeshMapper-only. The legacy coverage map does not use them.
+# Keys, sync, cache and quota settings are MeshMapper-only.
+# Legacy maps still use COVERAGE_MAX_AGE_DAYS for individual samples.
 # Optional for MeshMapper coverage.php requests
 COVERAGE_API_KEY=
-# Show only the last N days on the map. Default 30. Set 0 to disable age filtering.
+# Observation window: default 30 days; 0 disables the app's age limit.
 COVERAGE_MAX_AGE_DAYS=30
 # MeshMapper only: fallback cooldown after HTTP 429 if the API does not report resets_in_hours
 COVERAGE_RATE_LIMIT_COOLDOWN_SECONDS=3600
@@ -339,7 +424,58 @@ WEATHER_WIND_GRID_SIZE=3
 WEATHER_WIND_REFRESH_SECONDS=180
 ```
 
-Optional: configure Weather (Radar + Wind) behavior:
+### Coverage observation windows
+
+For MeshMapper, use `COVERAGE_API_URL=https://meshmapper.net` and a
+single-region or multiregion **group** integration key. A positive
+`COVERAGE_MAX_AGE_DAYS` is applied upstream before grid aggregation: whole-day
+windows use `f_days`; fractional days use `f_dstart` in Unix milliseconds.
+Existing URL filters remain constraints; an explicit start is only tightened,
+never widened. NaN and infinite age values are rejected.
+
+`COVERAGE_API_KEYS=first_region_key,second_region_key` fetches independent keys
+and merges their results. This is not the same as MeshMapper's multi-region
+**key** scope, which rejects all `f_*` filters. If that scope is configured
+with a positive age limit, `/coverage` returns `503` with
+`coverage_filters_not_supported` when no valid snapshot exists. With usable
+filtered data, it continues serving that data and reports
+`X-Coverage-Warning: coverage_filters_not_supported`; sync logs identify the
+affected key by position, not its secret value. Use region/group keys for
+windowed coverage. Choose `COVERAGE_MAX_AGE_DAYS=0` and remove URL filters only
+when all-time coverage is explicitly wanted; there is no automatic fallback.
+
+Snapshots describe the observation window at each key's last successful sync.
+The cache binds data to the age setting, source URL and configured keys, and
+retains valid per-key snapshots during partial failures. Old unversioned or
+different-configuration data cannot be reused; key quota/cooldown state is
+preserved. During upgrade or after a settings change, coverage can return
+`503 coverage_cache_empty` until a successful sync, or `429` while the key is
+still rate-limited. Do not delete cooldown state to force requests.
+
+The default refresh is hourly. MeshMapper recommends polling no more often
+than every 15 minutes; filtered calls rebuild grids and consume API quota.
+The legacy provider retains its existing local per-sample age filtering.
+Recreate the service after env changes, using your normal Compose files. For
+the standard stack:
+
+```sh
+docker compose up -d --force-recreate meshmap
+```
+
+Reload an already open map page after a successful sync to request the updated
+overlay.
+
+See the [MeshMapper Coverage API](https://github.com/MeshMapper/MeshMapper_Wiki/blob/main/docs/coverage-api.md)
+for filters, key scopes and limits.
+
+### Weather (radar and wind)
+
+To limit radar tiles to the bounding box for the country at the map center,
+set `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true` and keep the default lookup
+URL. Existing installations with this option enabled need no configuration
+changes. Country codes ship with the map; no provider account or API key is
+required. If the online location or boundary lookup fails, radar still
+loads without clipping. Wind is independent of this setting.
 
 ```env
 # Master radar feature flag.

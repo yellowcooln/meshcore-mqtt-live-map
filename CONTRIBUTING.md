@@ -8,7 +8,7 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 3) Verify: `curl -s http://localhost:8080/snapshot`
 
 ## Versioning
-- Current version: `1.10.0` (see `VERSIONS.md`).
+- Current version: `1.10.5` (see `VERSIONS.md`).
 - Update `VERSION.txt` when adding features.
 - Append a new section to `VERSIONS.md` describing the change set.
 
@@ -25,6 +25,12 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Avoid new dependencies unless they’re critical.
 
 ## Testing Checklist
+
+- Subpath hosting: `tests/test_subpath_assets.py` checks static file bytes,
+  MIME types, API requests and WebSocket snapshots with and without proxy
+  prefix stripping. Also open the packaged map at `/livemap/` with
+  `APP_BASE_PATH=/livemap` and confirm the renderer and worker load. A 200
+  response for the HTML alone does not verify the static mount.
 - `docker compose up -d --build` after any change.
 - `pip install -r requirements-dev.txt && pytest -q` for backend unit tests.
 - `curl -s http://localhost:8080/stats` to confirm MQTT ingest.
@@ -33,9 +39,12 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - Turnstile only activates when `PROD_MODE=true`; if you are testing Turnstile,
   set `PROD_MODE=true` plus the `TURNSTILE_*` env vars.
 - If `COVERAGE_API_URL` is blank, confirm the Coverage button is hidden.
+- Analyzer navigation: run `tests/test_beacon_links.py` and `tests/test_frontend_beacon_links.py` for Beacon, CoreScope/legacy precedence, disabled defaults, exact identity lookup, bounded failures, root/subpath rendering, and real browser-session authorization. Use an owned Beacon only for bounded read-only smoke tests.
+- Permalinks: run `tests/test_frontend_node_links.py`; popup links must contain only `node`, while the separate Share action retains view settings. Verify late-arriving target focus and saved role-filter preservation in the browser. Refresh the PWA generation after frontend changes and include the previous current cache in its regression.
 - If `MAP_BOUNDARY_MODE=polygon`, verify `MAP_BOUNDARY_FILE` exists and that the polygon overlay/filter matches the file contents.
 - Weather panel check:
-  - `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true` keeps radar clipped to country bounds.
+  - Run `tests/test_weather_endpoints.py` for the bundled ISO codes, provider requests, cache and existing access checks.
+  - With `WEATHER_RADAR_COUNTRY_BOUNDS_ENABLED=true`, use a fresh browser session. Check the bounds response and the radar tile layer’s bounds, not just visible tiles: radar also renders when clipping fails.
   - `WEATHER_WIND_ENABLED=false` disables wind and should mark wind as unavailable in the Weather panel.
   - If wind is enabled, validate `WEATHER_WIND_GRID_SIZE` (`1`-`5`) and `WEATHER_WIND_REFRESH_SECONDS` (>= `30`) behavior.
 - Note: coordinates at `0,0` (even as strings) are filtered and won’t render.
@@ -43,6 +52,7 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - `CUSTOM_LINK_URL` shows an extra HUD link when set; leave blank to hide.
 - Update banner uses `GIT_CHECK_ENABLED` + `GIT_CHECK_PATH` to compare local vs upstream.
 - Preview check: `/preview.png?lat=...&lon=...&zoom=...` shows tiles + device dots.
+- Run `tests/test_node_share_preview.py` and `tests/test_subpath_assets.py` for share cards. Verify the actual image URL and response on `/` and `/map` with only `SITE_ICON` set, then with a dedicated `SITE_OG_IMAGE` banner. Neither should replace a mapped node or location preview.
 - Routing controls: `ROUTE_MAX_HOP_DISTANCE` (km) and `ROUTE_INFRA_ONLY` (repeaters/rooms only).
 - Verify Show Hops prefix display stays plain hex (`AB`, `ABCD`, or `ABCDEF`) and matches route direction.
 - Staleness controls: `DEVICE_TTL_HOURS` (device/adverts) and `PATH_TTL_SECONDS` (path activity).

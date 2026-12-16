@@ -1,2 +1,2 @@
 # Installer tooling is tracked separately from application requirements.
-pip==26.3
+pip==26.3.1
