@@ -1631,7 +1631,6 @@
     }
 
     .route-animated {
-      stroke-dasharray: 12 18;
       animation: route-dash 8s linear infinite;
       stroke-linecap: butt;
       stroke-linejoin: miter;

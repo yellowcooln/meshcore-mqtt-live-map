@@ -355,6 +355,11 @@ const FLOW_MIN_DURATION_MS = 2800;
 const FLOW_MAX_DURATION_MS = 9000;
 let arcadeAnimFrame = null;
 
+// Half the growth above the default 8px radius; cap at 16px.
+function nodeStrokeScale() {
+  return nodeMarkerRadius <= 8 ? nodeMarkerRadius / 8 : Math.min(1.5, 1 + (nodeMarkerRadius - 8) / 16);
+}
+
 function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
   const isFanout = routeMode === 'fanout';
   const payloadNum = Number(payloadType);
@@ -365,22 +370,15 @@ function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
     color: isAdvert
       ? '#2ecc71'
       : (isTrace ? '#ff7a1a' : (isMessage ? '#2b8cff' : (isFanout ? '#2b8cff' : '#ff7a1a'))),
-    weight: isFanout ? 4 : 5,
+    weight: 4 * nodeStrokeScale() + (isFanout ? 0 : Math.min(1, Math.max(0, (nodeMarkerRadius - 6) / 2))),
     opacity: isFanout ? 0.85 : 0.9,
     lineCap: 'butt',
     lineJoin: 'miter',
   };
-  if (isAdvert) {
-    style.dashArray = '2 10';
-  } else if (isMessage) {
-    style.dashArray = '6 12';
-  } else if (isTrace) {
-    style.dashArray = '8 14';
-  } else if (!isFanout) {
-    style.dashArray = '8 14';
-  }
+  // Match the previous animated CSS pattern at the default size.
+  style.dashArray = '12 18';
   if (arcadeMode) {
-    style.weight = isFanout ? 3 : 2.5;
+    style.weight = Math.max(1, (isFanout ? 3 : 2.5) * nodeStrokeScale());
     style.opacity = 0.42;
     style.lineCap = 'round';
     style.lineJoin = 'round';
@@ -394,6 +392,7 @@ function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
       style.dashArray = '2 20';
     }
   }
+  style.dashArray = style.dashArray.split(' ').map(n => Number(n) * nodeStrokeScale()).join(' ');
   return style;
 }
 
@@ -1050,22 +1049,22 @@ function meshCoreContactTypeForDevice(d) {
 
 function markerStyleForRole(role) {
   if (role === 'repeater') {
-    return { color: '#1d4ed8', fillColor: '#2b8cff', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#1d4ed8', fillColor: '#2b8cff', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
   if (role === 'companion') {
-    return { color: '#6b21a8', fillColor: '#a855f7', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#6b21a8', fillColor: '#a855f7', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
   if (role === 'room') {
-    return { color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
-  return { color: '#4b5563', fillColor: '#d1d5db', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+  return { color: '#4b5563', fillColor: '#d1d5db', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
 }
 
 function markerStyleForDevice(d) {
   const role = resolveRole(d);
   const base = markerStyleForRole(role);
   if (isMqttOnline(d)) {
-    return { ...base, color: '#22c55e', weight: 3 };
+    return { ...base, color: '#22c55e', weight: 3 * nodeStrokeScale() };
   }
   return base;
 }
@@ -2251,6 +2250,11 @@ function setNodeMarkerRadius(value, persist = true) {
   }
   updateNodeSizeUi();
   refreshOnlineMarkers();
+  // Change geometry only: filtered routes must stay hidden.
+  routeLines.forEach(({ line, payloadType, routeMode }) => {
+    const { weight, dashArray } = routeStyleForDisplay(payloadType, routeMode, arcadeModeEnabled);
+    line.setStyle({ weight, dashArray });
+  });
 }
 
 function setNodesVisible(visible) {
