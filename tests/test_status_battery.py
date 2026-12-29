@@ -35,6 +35,31 @@ def test_battery_receipt(monkeypatch):
   assert not state.battery_reports
 
 
+def test_telemetry_only_is_bounded_and_not_presence(monkeypatch):
+  from types import SimpleNamespace
+  monkeypatch.setattr(app, 'BATTERYINFO', True)
+  monkeypatch.setattr(app, 'BATTERY_LIMIT', 1)
+  monkeypatch.setattr(state, 'battery_reports', {})
+  key = 'AB' * 32
+  monkeypatch.setattr(app, 'devices', {key: state.DeviceState(key, 1, 2, 3)})
+  events = []
+  loop = SimpleNamespace(call_soon_threadsafe=lambda fn, event: events.append(event))
+  msg = SimpleNamespace(topic=f'meshcore/LAB/{key.lower()}/status',
+                        payload=b'{"stats":{"battery_mv":4000}}')
+  app._handle_mqtt_message(None, {'loop': loop}, msg)
+  assert events[0]['device_id'] == key
+  assert events[0]['type'] == 'battery'
+  assert app._battery_fields(key.lower())['battery_mv'] == 4000
+  for k in (key, key.lower()):
+    assert k not in app.mqtt_status_seen and k not in app.seen_devices
+  app._record_mqtt_presence('meshcore/LAB/OTHER/status', msg.payload, 2)
+  assert len(state.battery_reports) == 1
+  assert 'OTHER' not in app.mqtt_status_seen
+  app._record_mqtt_presence(msg.topic, b'{"status":"online","stats":{"battery_mv":3900}}', 3)
+  assert app.mqtt_status_seen[key] == 3
+  assert app._battery_fields(key)['battery_mv'] == 3900
+
+
 def test_battery_popup():
   js = Path(__file__).parents[1] / "backend/static/app.js"
   code = js.read_text().split("function makePopup(d) {")[1].split("\n}")[0]
@@ -57,6 +82,8 @@ const html = makePopup({...d, battery_mv:4123, battery_received_ts:20});
 assert(html.includes('4.123 V'));
 assert(batteryGraph([[1, 4100], [301, 4050]]).includes('4.050–4.100 V'));
 assert.equal(batteryGraph([[1, 4100]]), '');
+assert(batteryGraph([[1, 4100], [301, 4050]]).includes('Min 4.050 V · Max 4.100 V'));
+assert(batteryGraph([[1, 4100], [301, 4050]]).includes('<time'));
 assert(!html.includes('Received via MQTT'));
 assert(html.includes('≈91%'));
 for (const [mv, pct] of [[2500,0],[3200,0],[3700,20],[3850,50],

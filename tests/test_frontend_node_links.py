@@ -33,6 +33,7 @@ def _run_popup_case(case, refresh=None):
   script = r"""
 const assert = require('node:assert/strict');
 const markers = new Map(), deviceData = new Map(), deviceMeta = new Map();
+const mqttOnlyVisible = false, batteryOnlyVisible = false;
 const polylines = new Map(), copies = [];
 const nodeA = {device_id: 'ab'.repeat(32), lat: 34.1, lon: -118.2};
 const nodeB = {device_id: 'cd'.repeat(32), lat: 35.3, lon: -119.4};

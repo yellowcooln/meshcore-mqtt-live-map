@@ -1,18 +1,19 @@
 # Versions
 
-## v1.10.7 (12-29-2026)
-- Added opt-in `BATTERYINFO=TRUE` voltage badges, a Battery switch and persistent trend graphs. Adapted the toggle, label styling and tests from [@damalsEU](https://github.com/damalsEU)’s [issue #146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146).
-- Added battery voltage and color-coded single-cell charge estimates to node popups from live `stats.battery_mv` reports ([#146](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146)). Retained replays and unrelated updates do not refresh the reading. The map estimates charge locally with 4.20 V as full, without RF polling.
-- Updated `@michaelhart/meshcore-decoder` 0.3.0 → 0.4.0 ([#148](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/148)) and verified signed adverts with the new decoder.
-- Updated MapLibre GL 6.22.0 → 6.23.1 ([#150](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/150)), refreshed the stylesheet integrity hash and retired stale renderer caches, including the previous browser-session cache.
-- Updated `qrcode` 8.3 → 8.3.1 ([#149](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/149)) for mask and image fixes and FastAPI 0.168.1 → 0.168.4 ([#151](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/151)) for router cache handling.
-- Updated test-only `httpx2` 2.18.1 → 2.18.2 ([#147](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/147)) for compressed response streaming and connection cleanup fixes.
-
-## v1.10.6 (12-29-2026)
+## v1.11.0 (12-29-2026)
 - Fixed a credential disclosure in production mode. The map no longer sends the operator’s `PROD_TOKEN` to browsers. Thanks to Ugur Celik for reporting it.
 - Added automatically renewed, 15-minute HttpOnly browser sessions for HTTP and WebSocket access using `itsdangerous` 2.2.0. Public maps remain public, optional Turnstile verification still applies, and installed clients can keep using their configured token.
 - Updated the service worker to retire old caches and avoid storing session pages. Added regression tests for authentication, session expiry, WebSocket origins, Turnstile, subpaths and browser storage.
 - **Upgrade:** Rotate previously exposed `PROD_TOKEN` values after upgrading, update integrations and clear any cached map HTML at your reverse proxy or CDN.
+- Added opt-in `BATTERYINFO=TRUE` voltage badges, a Battery switch and persistent trend graphs. Adapted the toggle, label styling and tests from [@damalsEU](https://github.com/damalsEU)’s [issue #146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146).
+- Added battery voltage and color-coded single-cell charge estimates to node popups from live `stats.battery_mv` reports ([#146](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146)). Retained replays and unrelated updates do not refresh the reading. The map estimates charge locally with 4.20 V as full, without RF polling.
+- Added a battery-only node filter and labeled voltage graphs. Matched full public keys case-insensitively, capped battery storage and separated standalone voltage reports from MQTT presence.
+- Fixed a Leaflet rendering error by waiting for the final radar tile callback to finish before removing the preload layer.
+- Updated `@michaelhart/meshcore-decoder` 0.3.0 → 0.4.0 ([#148](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/148)) and verified signed adverts with the new decoder.
+- Updated MapLibre GL 6.22.0 → 6.23.1 ([#150](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/150)), refreshed the stylesheet integrity hash and retired stale renderer caches.
+- Updated `qrcode` 8.3 → 8.3.1 ([#149](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/149)) for mask and image fixes and FastAPI 0.168.1 → 0.170.1 (including [#151](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/151)) for router cache handling.
+- Updated test-only `httpx2` 2.18.1 → 2.18.4 (including [#147](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/147)) for compressed response streaming and connection cleanup fixes.
+- Refreshed compatible MapLibre dependencies: `@maplibre/geojson-vt` 7.1.1, `earcut` 3.3.0 and `zustand` 5.1.1.
 
 ## v1.10.5 (12-09-2026)
 - Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.

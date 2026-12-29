@@ -1656,7 +1656,7 @@ def _serialize_state() -> Dict[str, Any]:
     },
     "battery_history": {
       k: v[2] for k, v in _stable_dict_copy(state.battery_reports).items()
-      if BATTERYINFO and k in devices_snapshot
+      if BATTERYINFO and (k in devices_snapshot or k.lower() in devices_snapshot)
     },
     "trails": copy.deepcopy(_stable_dict_copy(trails)),
     "seen_devices": _stable_dict_copy(seen_devices),
@@ -1740,8 +1740,15 @@ async def _git_check_loop() -> None:
     _check_git_updates()
 
 
+BATTERY_LIMIT = 10000
+
+
+def _battery_key(key: str) -> str:
+  return key.upper() if re.fullmatch(r"[0-9a-fA-F]{64}", key) else key
+
+
 def _battery_fields(device_id: str) -> Dict[str, Any]:
-  report = state.battery_reports.get(device_id)
+  report = state.battery_reports.get(_battery_key(device_id))
   if not BATTERYINFO or not report:
     return {}
   return {"battery_mv": report[0], "battery_received_ts": report[1],
@@ -1941,27 +1948,38 @@ def _record_mqtt_presence(
   if not device_id or topic_kind not in ("status", "internal", "packets"):
     return None
 
+  key = _battery_key(device_id)
+  if BATTERYINFO and len(key) == 64 and re.fullmatch(r"[A-F0-9]+", key):
+    device_id = key.lower() if key.lower() in devices and key not in devices else key
   was_online = device_id in mqtt_seen
   first_battery = False
 
   if topic_kind == "status":
-    mqtt_status_seen[device_id] = now
     obj = _parse_json_dict(payload_bytes)
     status_value = _extract_status_value(obj)
     telemetry = (obj or {}).get("stats")
     if (BATTERYINFO and not retained and topic.count("/") == 3
         and isinstance(telemetry, dict)):
       mv = telemetry.get("battery_mv")
-      if type(mv) is int and 0 < mv < 65535:
-        first_battery = device_id not in state.battery_reports
-        previous = state.battery_reports.get(device_id)
+      if (type(mv) is int and 0 < mv < 65535 and len(key) <= 128
+          and (key in state.battery_reports or len(state.battery_reports) < BATTERY_LIMIT)):
+        first_battery = key not in state.battery_reports
+        previous = state.battery_reports.get(key)
         samples = previous[2] if previous else ()
         if samples and samples[-1][0] // 300 == now // 300:
           samples = samples[:-1]
-        state.battery_reports[device_id] = (
+        state.battery_reports[key] = (
           mv, now, samples[-47:] + ((now, mv),)
         )
         state.state_dirty = True
+    # A standalone voltage report is not a heartbeat or an advert.
+    if (BATTERYINFO and not status_value and isinstance(telemetry, dict)
+        and set(telemetry) == {"battery_mv"} and topic.count("/") == 3):
+      fields = _battery_fields(key)
+      return {"type": "battery", "device_id": device_id, **fields,
+              "first_battery": first_battery,
+              "updated": not retained and fields.get("battery_received_ts") == now}
+    mqtt_status_seen[device_id] = now
     if status_value:
       mqtt_status_values[device_id] = status_value
   elif topic_kind == "internal":
@@ -1998,7 +2016,7 @@ def _within_map_radius(lat: Any, lon: Any) -> bool:
 
 
 def _evict_device(device_id: str) -> bool:
-  state.battery_reports.pop(device_id, None)
+  state.battery_reports.pop(_battery_key(device_id), None)
   removed = False
   if device_id in devices:
     devices.pop(device_id, None)
@@ -2265,7 +2283,10 @@ def _load_state() -> None:
   if BATTERYINFO and isinstance(histories, dict):
     now = time.time()
     for key, rows in histories.items():
-      if key not in devices or not isinstance(rows, list):
+      if len(state.battery_reports) >= BATTERY_LIMIT:
+        break
+      if ((key not in devices and key.lower() not in devices)
+          or not isinstance(rows, list) or len(key) > 128):
         continue
       samples = []
       for row in rows[-48:]:
@@ -2278,7 +2299,7 @@ def _load_state() -> None:
           samples.append((ts, mv))
       if samples:
         ts, mv = samples[-1]
-        state.battery_reports[key] = (mv, ts, tuple(samples))
+        state.battery_reports[_battery_key(key)] = (mv, ts, tuple(samples))
   trails.clear()
   trails.update(data.get("trails") or {})
   seen_devices.clear()
@@ -2548,6 +2569,10 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
   )
   if mqtt_presence_event:
     device_id = mqtt_presence_event["device_id"]
+    if mqtt_presence_event["type"] == "battery":
+      if mqtt_presence_event["updated"] and device_id in devices:
+        loop.call_soon_threadsafe(update_queue.put_nowait, mqtt_presence_event)
+      return
     should_broadcast = False
     transition = mqtt_presence_event.get("presence_transition")
     if mqtt_presence_event.get("first_battery") and device_id in devices:
@@ -2942,6 +2967,13 @@ async def broadcaster():
         await _broadcast_payloads([payload])
       continue
 
+    if isinstance(event, dict) and event.get("type") == "battery":
+      key = event["device_id"]
+      if key in devices and _battery_fields(key):
+        await _broadcast_payloads([{"type": "device_seen", "device_id": key,
+                                    **_battery_fields(key)}])
+      continue
+
     if isinstance(event, dict) and event.get("type") == "device_seen":
       device_id = event.get("device_id")
       if not device_id:
@@ -3267,7 +3299,7 @@ async def reaper():
 
         for dev_id in stale:
           devices.pop(dev_id, None)
-          state.battery_reports.pop(dev_id, None)
+          state.battery_reports.pop(_battery_key(dev_id), None)
           trails.pop(dev_id, None)
           state.last_seen_in_path.pop(dev_id, None)
           state.state_dirty = True
@@ -3336,7 +3368,7 @@ async def reaper():
     )
     prune_after = max(retention_window * 3, 900) if retention_window > 0 else 86400
     for key, report in _stable_dict_copy(state.battery_reports).items():
-      if key not in devices and now - report[1] > prune_after:
+      if key not in devices and key.lower() not in devices and now - report[1] > prune_after:
         state.battery_reports.pop(key, None)
     for dev_id, last in _stable_dict_copy(seen_devices).items():
       if now - last > prune_after:

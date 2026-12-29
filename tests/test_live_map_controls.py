@@ -1,0 +1,37 @@
+from pathlib import Path
+import subprocess
+
+SOURCE = (Path(__file__).parents[1] / 'backend/static/app.js').read_text()
+
+
+def test_radar_removed_after_leaflet_tile_ready_returns():
+  js = SOURCE[SOURCE.index('function stopRadarPreload('):
+              SOURCE.index('async function refreshRadarLayer(')]
+  subprocess.run(['node', '-e', js + """
+const assert = require('node:assert/strict');
+let attached = false, done, radarPreloadTimeout, radarPreloading = false;
+const radarVisible = false, weatherRadarLayerEnabled = true, window = globalThis;
+const radarLayerGroup = {addTo(){ attached = true; }};
+const map = {hasLayer(){return attached},removeLayer(){attached = false;}};
+const radarLayer = {setOpacity(){},once(_, cb){done = cb},off(){}};
+startRadarPreload();
+done();
+assert.equal(attached, true);
+queueMicrotask(() => assert.equal(attached, false));
+"""], check=True, timeout=6)
+
+
+def test_voltage_and_online_filters_intersect():
+  js = SOURCE[SOURCE.index('function devicePassesNodeFilters('):
+              SOURCE.index('function shouldShowDeviceOnMap(')]
+  js += SOURCE[SOURCE.index('function deviceBattery('):SOURCE.index('function batteryPercent(')]
+  subprocess.run(['node', '-e', js + """
+const assert = require('node:assert/strict');
+const isMqttOnline = d => d.online;
+let batteryOnlyVisible = true, mqttOnlyVisible = false;
+assert(!devicePassesNodeFilters({online:true}));
+assert(devicePassesNodeFilters({battery_mv:4000}));
+mqttOnlyVisible = true;
+assert(!devicePassesNodeFilters({online:false,battery_mv:4000}));
+assert(devicePassesNodeFilters({online:true,battery_mv:4000}));
+"""], check=True, timeout=6)

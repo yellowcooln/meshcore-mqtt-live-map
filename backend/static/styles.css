@@ -812,6 +812,9 @@
       white-space: nowrap;
     }
 
+    .battery-filter[hidden] { display: none; }
+    .battery-chart { display: grid; width: 180px; margin: 6px 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .battery-axis { display: flex; justify-content: space-between; }
     .node-battery {
       display: inline-block;
       padding: 0 5px;

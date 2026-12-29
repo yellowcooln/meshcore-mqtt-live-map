@@ -7,7 +7,7 @@ RUN npm ci --omit=dev --no-audit --fund=false \
 
 FROM python:3.15.3-slim
 
-ARG APP_VERSION=1.10.7
+ARG APP_VERSION=1.11.0
 ENV APP_VERSION=${APP_VERSION}
 
 WORKDIR /app

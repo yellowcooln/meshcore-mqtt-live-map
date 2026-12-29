@@ -23,7 +23,7 @@ SW_JS = Path(__file__).resolve().parents[1] / "backend/static/sw.js"
   "meshmap-pwa-v19-maplibre622",
   "meshmap-pwa-v20-maplibre623", "meshmap-pwa-v20-sessions",
   "meshmap-pwa-v21-battery", "meshmap-pwa-v22-sessions",
-  "meshmap-pwa-v23-battery-history"
+  "meshmap-pwa-v23-battery-history", "meshmap-pwa-v24-battery-charge"
 ])
 @pytest.mark.parametrize("asset", [
   "app.js?v=1.9.9", "app.js?v=1.10.0", "styles.css",

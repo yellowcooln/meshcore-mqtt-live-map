@@ -334,6 +334,7 @@ const markerLayer = L.layerGroup().addTo(map);
 const trailLayer = L.layerGroup().addTo(map);
 let nodesVisible = true;
 let mqttOnlyVisible = false;
+let batteryOnlyVisible = false;
 const routeLines = new Map(); // route_id -> { line, timeout }
 const routeCache = new Map(); // route_id -> raw route payload
 const deviceMeta = new Map(); // device_id -> { lat, lon, name }
@@ -2039,9 +2040,17 @@ function startRadarPreload() {
   if (!map.hasLayer(radarLayerGroup)) {
     radarLayerGroup.addTo(map);
   }
-  const finish = () => stopRadarPreload(false);
-  radarLayer.once('load', finish);
-  radarPreloadTimeout = window.setTimeout(finish, 3000);
+  // Leaflet still accesses its map after firing 'load' inside _tileReady.
+  // Wait for the callback to unwind before removing the preload layer.
+  const layer = radarLayer;
+  const finish = () => {
+    layer.off('load', loaded);
+    if (radarPreloading && radarPreloadTimeout === timer) stopRadarPreload(false);
+  };
+  const loaded = () => queueMicrotask(finish);
+  const timer = window.setTimeout(finish, 3000);
+  radarPreloadTimeout = timer;
+  layer.once('load', loaded);
 }
 
 async function refreshRadarLayer(options = {}) {
@@ -2770,7 +2779,7 @@ function routeMatchesRoleFilter(meta) {
 }
 
 function routeVisibleForCurrentFilters(meta) {
-  return nodesVisible && !mqttOnlyVisible &&
+  return nodesVisible && !mqttOnlyVisible && !batteryOnlyVisible &&
     routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
     routeMatchesRoleFilter(meta);
 }
@@ -3190,9 +3199,9 @@ function renderPeerLines(origin, incoming, outgoing) {
   clearPeerLines();
   if (!peersActive || !nodesVisible) return;
   if (!origin || origin.lat == null || origin.lon == null) return;
-  if (mqttOnlyVisible && peersSelectedId) {
+  if ((mqttOnlyVisible || batteryOnlyVisible) && peersSelectedId) {
     const selectedDevice = deviceData.get(peersSelectedId);
-    if (selectedDevice && !devicePassesMqttOnlyFilter(selectedDevice)) return;
+    if (selectedDevice && !devicePassesNodeFilters(selectedDevice)) return;
   }
   if (peersSelectedId) {
     const selectedDevice = deviceData.get(peersSelectedId);
@@ -3209,8 +3218,8 @@ function renderPeerLines(origin, incoming, outgoing) {
       ? resolveRole(peerDevice)
       : resolveRole({ role: peer.role });
     if (!visibleRoles.has(peerRole)) return;
-    if (mqttOnlyVisible && peer.peer_id) {
-      if (peerDevice && !devicePassesMqttOnlyFilter(peerDevice)) return;
+    if ((mqttOnlyVisible || batteryOnlyVisible) && peer.peer_id) {
+      if (peerDevice && !devicePassesNodeFilters(peerDevice)) return;
     }
     const line = L.polyline([originLatLng, [peer.lat, peer.lon]], {
       pane: 'peerPane',
@@ -3578,15 +3587,16 @@ function isMqttOnline(d) {
   return mqttOnlineSeconds > 0 && (now - lastSeen) <= mqttOnlineSeconds;
 }
 
-function devicePassesMqttOnlyFilter(d) {
-  return !mqttOnlyVisible || isMqttOnline(d);
+function devicePassesNodeFilters(d) {
+  return (!mqttOnlyVisible || isMqttOnline(d)) &&
+    (!batteryOnlyVisible || deviceBattery(d) !== null);
 }
 
 function shouldShowDeviceOnMap(d) {
   return Boolean(d) &&
     nodesVisible &&
     visibleRoles.has(resolveRole(d)) &&
-    devicePassesMqttOnlyFilter(d) &&
+    devicePassesNodeFilters(d) &&
     latLngInViewport(d.lat, d.lon);
 }
 
@@ -3621,7 +3631,7 @@ function setMqttOnlyVisible(visible) {
   });
   if (peersActive && peersData) {
     const selectedDevice = peersSelectedId ? deviceData.get(peersSelectedId) : null;
-    if (selectedDevice && !devicePassesMqttOnlyFilter(selectedDevice)) {
+    if (selectedDevice && !devicePassesNodeFilters(selectedDevice)) {
       clearPeerLines();
     } else {
       renderCurrentPeers();
@@ -3674,9 +3684,15 @@ function batteryGraph(history) {
     return `${x},${y}`;
   });
   const caption = `${(lo/1000).toFixed(3)}–${(hi/1000).toFixed(3)} V · ${Math.ceil(range/60)} min`;
-  return `<svg width="180" height="40" role="img" aria-label="Battery ${caption}">
+  const clock = ts => new Date(ts * 1000).toLocaleTimeString(undefined, {
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  return `<span class="battery-chart">
+    <span>Min ${(lo/1000).toFixed(3)} V · Max ${(hi/1000).toFixed(3)} V</span>
+    <svg width="180" height="40" role="img" aria-label="Battery ${caption}">
     <polyline points="${points.join(' ')}" fill="none" stroke="currentColor" stroke-width="2"/>
-    </svg><br/>${caption}<br/>`;
+    </svg><span class="battery-axis"><time>${clock(rows[0][0])}</time>
+    <span>${Math.ceil(range / 60)} min</span><time>${clock(rows.at(-1)[0])}</time></span></span>`;
 }
 
 function updateMarkerLabel(m, d) {
@@ -7578,6 +7594,11 @@ function handleRealtimeMessage(msg) {
       deviceData.set(id, d);
       const m = markers.get(id);
       if (m) {
+        if (mqttOnlyVisible || batteryOnlyVisible) {
+          const visible = shouldShowDeviceOnMap(d);
+          syncLayerMembership(markerLayer, m, visible);
+          if (polylines.has(id)) syncLayerMembership(trailLayer, polylines.get(id), visible);
+        }
         if (m.setStyle) m.setStyle(markerStyleForDevice(d));
         if (m.isPopupOpen()) m.getPopup().update();
         updateMarkerLabel(m, d);
@@ -8272,6 +8293,16 @@ setLabelsActive(showLabels);
 const batteryToggle = document.getElementById('battery-toggle');
 if (batteryToggle && batteryInfoEnabled) {
   batteryToggle.removeAttribute('hidden');
+  const only = document.getElementById('battery-only-toggle');
+  only.parentElement.hidden = false;
+  only.addEventListener('click', () => {
+    batteryOnlyVisible = !batteryOnlyVisible;
+    only.textContent = batteryOnlyVisible ? 'All' : 'Only';
+    only.classList.toggle('active', batteryOnlyVisible);
+    only.setAttribute('aria-pressed', String(batteryOnlyVisible));
+    only.title = batteryOnlyVisible ? 'Clear battery filter' : 'Only show nodes with voltage readings';
+    setMqttOnlyVisible(mqttOnlyVisible);
+  });
   batteryToggle.addEventListener('click', () => {
     setBatteryActive(!showBattery);
   });

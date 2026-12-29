@@ -1,5 +1,6 @@
 """Real resolver/broadcaster/reaper bodies, isolated from startup and persistence."""
 import ast
+import re
 import asyncio
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -23,7 +24,7 @@ def chain(monkeypatch):
   # Replace shared containers instead of clearing application or other tests' state.
   containers = ('devices', 'seen_devices', 'last_seen_in_path', 'neighbor_edges',
                 'node_hash_candidates', 'node_hash_to_device', 'peer_history_pairs',
-                'route_history_edges')
+                'route_history_edges', 'battery_reports')
   for name in containers:
     value = {}
     monkeypatch.setattr(state, name, value)
@@ -72,7 +73,7 @@ def chain(monkeypatch):
             PATH_TTL_SECONDS=172800, HEAT_TTL_SECONDS=0, heat_events=[],
             message_origins={}, MESSAGE_ORIGIN_TTL_SECONDS=300,
             _refresh_mqtt_presence=noop, _broadcast_payloads=noop_async,
-            _stable_dict_copy=lambda d: d.copy(),
+            _stable_dict_copy=lambda d: d.copy(), re=re,
             _rebuild_node_hash_map=decoder._rebuild_node_hash_map,
             _coords_are_zero=decoder._coords_are_zero,
             _prune_route_history=lambda: ([], []), _prune_neighbors=noop,
@@ -88,7 +89,7 @@ def chain(monkeypatch):
             _route_payload=lambda route: route, broadcaster_stats={})
   source = Path(decoder.__file__).with_name('app.py')
   names = {'_touch_neighbor', '_record_neighbors', '_update_path_timestamps',
-           '_remove_route_payload', 'broadcaster', 'reaper'}
+           '_remove_route_payload', '_battery_key', 'broadcaster', 'reaper'}
   bodies = [node for node in ast.parse(source.read_text()).body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name in names]
