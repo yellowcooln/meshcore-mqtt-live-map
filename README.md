@@ -25,7 +25,7 @@
 
 ## Features
 
-- Node popups show battery voltage and local receipt time when a live MQTT `/status` message includes `stats.battery_mv`. No radio polling, custom fields, or charge estimate. Readings reset on restart or node removal.
+- Set `BATTERYINFO=TRUE` in `.env` and recreate the map container to show MQTT battery voltage, receipt time and a recent trend in node popups. Use **Battery** beside **Labels** for optional marker badges. Defaults to `FALSE`.
 - Live node markers, explicit device roles, node search, and MQTT presence indicators.
 - Animated routes with 1-, 2-, and 3-byte hop prefixes, path filters, and packet details.
 - Activity heatmaps, optional trails, retained route history, and incoming/outgoing peer statistics.

@@ -718,6 +718,10 @@ let showLabels = storedLabels === 'true';
 if (storedLabels === null) {
   localStorage.setItem('meshmapShowLabels', 'false');
 }
+// Battery highlight is a personal view preference: localStorage only, off by default.
+const batteryInfoEnabled = config.batteryInfo === 'true';
+let showBattery = batteryInfoEnabled &&
+  localStorage.getItem('meshmapShowBattery') === 'true';
 const validUnits = new Set(['km', 'mi']);
 let distanceUnits = (localStorage.getItem('meshmapDistanceUnits') || defaultDistanceUnits || 'km').toLowerCase();
 if (!validUnits.has(distanceUnits)) {
@@ -3626,18 +3630,49 @@ function setMqttOnlyVisible(visible) {
   refreshStats();
 }
 
+function deviceBattery(d) {
+  const mv = d?.battery_mv;
+  return Number.isInteger(mv) && mv > 0 && mv < 65535 ? mv : null;
+}
+
+function batteryBadgeHtml(mv) {
+  return `<span class="node-battery">${(mv / 1000).toFixed(3)} V</span>`;
+}
+
+function batteryGraph(history) {
+  if (!Array.isArray(history)) return '';
+  const rows = history.slice(-48).filter(row => Array.isArray(row) &&
+    Number.isFinite(row[0]) && Number.isInteger(row[1]) && row[1] > 0 && row[1] < 65535);
+  if (rows.length < 2) return '';
+  const range = rows.at(-1)[0] - rows[0][0];
+  if (!(range > 0)) return '';
+  const values = rows.map(row => row[1]);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const points = rows.map(([ts, mv]) => {
+    const x = 3 + 174 * (ts - rows[0][0]) / range;
+    const y = hi === lo ? 20 : 36 - 32 * (mv - lo) / (hi - lo);
+    return `${x},${y}`;
+  });
+  const caption = `${(lo/1000).toFixed(3)}–${(hi/1000).toFixed(3)} V · ${Math.ceil(range/60)} min`;
+  return `<svg width="180" height="40" role="img" aria-label="Battery ${caption}">
+    <polyline points="${points.join(' ')}" fill="none" stroke="currentColor" stroke-width="2"/>
+    </svg><br/>${caption}<br/>`;
+}
+
 function updateMarkerLabel(m, d) {
   if (!m || !d) return;
-  if (!showLabels) {
+  const name = showLabels ? deviceDisplayName(d) : '';
+  const battery = showBattery ? deviceBattery(d) : null;
+  if (!name && !battery) {
     if (m.getTooltip()) m.unbindTooltip();
     return;
   }
-  const label = deviceDisplayName(d);
-  if (!label) return;
+  const label = [name ? escapeHtml(name) : '', battery ? batteryBadgeHtml(battery) : '']
+    .filter(Boolean).join(' ');
   if (m.getTooltip()) {
-    m.setTooltipContent(escapeHtml(label));
+    m.setTooltipContent(label);
   } else {
-    m.bindTooltip(escapeHtml(label), {
+    m.bindTooltip(label, {
       permanent: true,
       direction: 'top',
       className: 'node-label',
@@ -3842,6 +3877,23 @@ function setLabelsActive(active) {
   if (labelsToggle) {
     labelsToggle.textContent = showLabels ? 'Labels On' : 'Labels Off';
     labelsToggle.classList.toggle('active', showLabels);
+  }
+}
+
+function setBatteryActive(active) {
+  showBattery = Boolean(active);
+  localStorage.setItem('meshmapShowBattery', showBattery ? 'true' : 'false');
+  markers.forEach((m, id) => {
+    const d = deviceData.get(id);
+    if (!d) return;
+    updateMarkerLabel(m, d);
+    if (m.isPopupOpen()) m.getPopup().update();
+  });
+  const batteryToggle = document.getElementById('battery-toggle');
+  if (batteryToggle) {
+    batteryToggle.textContent = showBattery ? 'Battery On' : 'Battery Off';
+    batteryToggle.classList.toggle('active', showBattery);
+    batteryToggle.setAttribute('aria-pressed', String(showBattery));
   }
 }
 
@@ -6235,7 +6287,7 @@ function makePopup(d) {
           Last Contact: ${escapeHtml(lastContact)}<br/>
           ${Number.isInteger(d.battery_mv) && d.battery_mv > 0 && Number.isFinite(d.battery_received_ts)
             ? `Battery: ${(d.battery_mv / 1000).toFixed(3)} V<br/>
-               Received via MQTT: ${escapeHtml(formatLastContact(d.battery_received_ts))}<br/>` : ``}
+               Received via MQTT: ${escapeHtml(formatLastContact(d.battery_received_ts))}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}
@@ -7496,6 +7548,7 @@ function handleRealtimeMessage(msg) {
       if (msg.battery_received_ts >= (d.battery_received_ts || 0)) {
         d.battery_mv = msg.battery_mv;
         d.battery_received_ts = msg.battery_received_ts;
+        d.battery_history = msg.battery_history;
       }
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_seen_ts')) d.mqtt_seen_ts = msg.mqtt_seen_ts;
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_online_source')) d.mqtt_online_source = msg.mqtt_online_source;
@@ -8196,6 +8249,15 @@ if (queryLabelsVisible !== null) {
   localStorage.setItem('meshmapShowLabels', showLabels ? 'true' : 'false');
 }
 setLabelsActive(showLabels);
+
+const batteryToggle = document.getElementById('battery-toggle');
+if (batteryToggle && batteryInfoEnabled) {
+  batteryToggle.removeAttribute('hidden');
+  batteryToggle.addEventListener('click', () => {
+    setBatteryActive(!showBattery);
+  });
+  setBatteryActive(showBattery);
+}
 
 if (searchInput) {
   searchInput.addEventListener('input', (ev) => {

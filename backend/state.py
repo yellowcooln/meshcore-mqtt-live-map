@@ -33,7 +33,8 @@ stats = {
 }
 result_counts: Dict[str, int] = {}
 seen_devices: Dict[str, float] = {}
-battery_reports: Dict[str, tuple[int, float]] = {}
+BatterySamples = tuple[tuple[float, int], ...]
+battery_reports: Dict[str, tuple[int, float, BatterySamples]] = {}
 mqtt_seen: Dict[str, float] = {}
 mqtt_online_source: Dict[str, str] = {}
 mqtt_status_seen: Dict[str, float] = {}

@@ -182,6 +182,7 @@ from config import (
   CORESCOPE_URL,
   BEACON_URL,
   BEACON_API_URL,
+  BATTERYINFO,
   QR_CODE_BUTTON_ENABLED,
   GIT_CHECK_ENABLED,
   GIT_CHECK_FETCH,
@@ -1653,6 +1654,10 @@ def _serialize_state() -> Dict[str, Any]:
       k: asdict(v)
       for k, v in devices_snapshot.items()
     },
+    "battery_history": {
+      k: v[2] for k, v in _stable_dict_copy(state.battery_reports).items()
+      if BATTERYINFO and k in devices_snapshot
+    },
     "trails": copy.deepcopy(_stable_dict_copy(trails)),
     "seen_devices": _stable_dict_copy(seen_devices),
     "device_names": _stable_dict_copy(device_names),
@@ -1737,9 +1742,10 @@ async def _git_check_loop() -> None:
 
 def _battery_fields(device_id: str) -> Dict[str, Any]:
   report = state.battery_reports.get(device_id)
-  if not report:
+  if not BATTERYINFO or not report:
     return {}
-  return {"battery_mv": report[0], "battery_received_ts": report[1]}
+  return {"battery_mv": report[0], "battery_received_ts": report[1],
+          "battery_history": report[2]}
 
 
 def _device_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
@@ -1943,11 +1949,19 @@ def _record_mqtt_presence(
     obj = _parse_json_dict(payload_bytes)
     status_value = _extract_status_value(obj)
     telemetry = (obj or {}).get("stats")
-    if not retained and topic.count("/") == 3 and isinstance(telemetry, dict):
+    if (BATTERYINFO and not retained and topic.count("/") == 3
+        and isinstance(telemetry, dict)):
       mv = telemetry.get("battery_mv")
       if type(mv) is int and 0 < mv < 65535:
         first_battery = device_id not in state.battery_reports
-        state.battery_reports[device_id] = (mv, now)
+        previous = state.battery_reports.get(device_id)
+        samples = previous[2] if previous else ()
+        if samples and samples[-1][0] // 300 == now // 300:
+          samples = samples[:-1]
+        state.battery_reports[device_id] = (
+          mv, now, samples[-47:] + ((now, mv),)
+        )
+        state.state_dirty = True
     if status_value:
       mqtt_status_values[device_id] = status_value
   elif topic_kind == "internal":
@@ -2246,6 +2260,25 @@ def _load_state() -> None:
 
   devices.clear()
   devices.update(loaded_devices)
+  state.battery_reports.clear()
+  histories = data.get("battery_history")
+  if BATTERYINFO and isinstance(histories, dict):
+    now = time.time()
+    for key, rows in histories.items():
+      if key not in devices or not isinstance(rows, list):
+        continue
+      samples = []
+      for row in rows[-48:]:
+        if not isinstance(row, list) or len(row) != 2:
+          continue
+        ts, mv = row
+        if (type(ts) in (float, int) and 0 < ts <= now
+            and type(mv) is int and 0 < mv < 65535
+            and (not samples or ts > samples[-1][0])):
+          samples.append((ts, mv))
+      if samples:
+        ts, mv = samples[-1]
+        state.battery_reports[key] = (mv, ts, tuple(samples))
   trails.clear()
   trails.update(data.get("trails") or {})
   seen_devices.clear()
@@ -3524,6 +3557,7 @@ def root(request: Request):
       CORESCOPE_URL,
     "BEACON_URL":
       BEACON_URL,
+    "BATTERYINFO": str(BATTERYINFO).lower(),
     "QR_CODE_BUTTON_ENABLED":
       str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION":
@@ -4012,6 +4046,7 @@ def map_page(request: Request):
     "PACKET_ANALYZER_URL": PACKET_ANALYZER_URL,
     "CORESCOPE_URL": CORESCOPE_URL,
     "BEACON_URL": BEACON_URL,
+    "BATTERYINFO": str(BATTERYINFO).lower(),
     "QR_CODE_BUTTON_ENABLED": str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION": APP_VERSION,
     "ASSET_VERSION": ASSET_VERSION,

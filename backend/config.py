@@ -209,6 +209,7 @@ PACKET_ANALYZER_URL = os.getenv("PACKET_ANALYZER_URL", "").strip()
 CORESCOPE_URL = os.getenv("CORESCOPE_URL", "").strip()
 BEACON_URL = os.getenv("BEACON_URL", "").strip()
 BEACON_API_URL = os.getenv("BEACON_API_URL", "").strip()
+BATTERYINFO = os.getenv("BATTERYINFO", "FALSE").strip().upper() == "TRUE"
 QR_CODE_BUTTON_ENABLED = (
   os.getenv("QR_CODE_BUTTON_ENABLED", "false").lower() == "true"
 )

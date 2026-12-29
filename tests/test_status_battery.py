@@ -7,6 +7,7 @@ import state
 
 
 def test_battery_receipt(monkeypatch):
+  monkeypatch.setattr(app, "BATTERYINFO", True)
   monkeypatch.setattr(state, "battery_reports", {})
   topic = "meshcore/LAB/ABC/status"
   valid = b'{"stats":{"battery_mv":4123}}'
@@ -37,7 +38,12 @@ def test_battery_receipt(monkeypatch):
 def test_battery_popup():
   js = Path(__file__).parents[1] / "backend/static/app.js"
   code = js.read_text().split("function makePopup(d) {")[1].split("\n}")[0]
+  graph = js.read_text().split("function batteryGraph(history) {")[1]
+  graph = graph.split("\n}")[0]
   subprocess.run(["node", "-e", """
+function batteryGraph(history) {
+""" + graph + """
+}
 const assert = require('node:assert/strict');
 const escapeHtml = String, escapeHtmlAttr = String, formatLastContact = String;
 const getLastSeenTs = () => 99, deviceShortId = () => 'ABC';
@@ -51,5 +57,7 @@ const d = {device_id:'ABC', lat:1, lon:2};
 assert(!makePopup(d).includes('Battery'));
 const html = makePopup({...d, battery_mv:4123, battery_received_ts:20});
 assert(html.includes('4.123 V'));
+assert(batteryGraph([[1, 4100], [301, 4050]]).includes('4.050–4.100 V'));
+assert.equal(batteryGraph([[1, 4100]]), '');
 assert(html.includes('Received via MQTT: 20'));
 """], check=True, timeout=10)

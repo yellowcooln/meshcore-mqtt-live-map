@@ -57,6 +57,7 @@ def test_mqtt_status_topic_marks_device_online_without_coords(monkeypatch):
 
 def test_live_battery_after_retained_status(monkeypatch):
   _clear_runtime_state()
+  monkeypatch.setattr(app, "BATTERYINFO", True)
   monkeypatch.setattr(state, "battery_reports", {})
   queue = _DummyQueue()
   monkeypatch.setattr(app, "update_queue", queue)

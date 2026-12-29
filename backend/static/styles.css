@@ -812,6 +812,15 @@
       white-space: nowrap;
     }
 
+    .node-battery {
+      display: inline-block;
+      padding: 0 5px;
+      border-radius: 6px;
+      font-weight: 700;
+      color: #0f172a;
+      background: #7dd3fc;
+    }
+
     .weather-wind-icon {
       background: transparent;
       border: 0;
