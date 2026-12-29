@@ -19,7 +19,8 @@ SW_JS = Path(__file__).resolve().parents[1] / "backend/static/sw.js"
   "meshmap-pwa-v15-maplibre620-heat",
   "meshmap-pwa-v16-input-layout",
   "meshmap-pwa-v17-beacon-node-links",
-  "meshmap-pwa-v18-maplibre621"
+  "meshmap-pwa-v18-maplibre621",
+  "meshmap-pwa-v19-maplibre622"
 ])
 @pytest.mark.parametrize("asset", [
   "app.js?v=1.9.9", "app.js?v=1.10.0", "styles.css",
