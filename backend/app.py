@@ -1734,8 +1734,16 @@ async def _git_check_loop() -> None:
     _check_git_updates()
 
 
+def _battery_fields(device_id: str) -> Dict[str, Any]:
+  report = state.battery_reports.get(device_id)
+  if not report:
+    return {}
+  return {"battery_mv": report[0], "battery_received_ts": report[1]}
+
+
 def _device_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
   payload = asdict(state)
+  payload.update(_battery_fields(device_id))
   last_seen = seen_devices.get(device_id)
   if last_seen:
     payload["last_seen_ts"] = last_seen
@@ -1850,6 +1858,7 @@ def _mqtt_presence_payload(
   now = now or time.time()
   return {
     "type": "device_seen",
+    **_battery_fields(device_id),
     "device_id": device_id,
     "last_seen_ts": last_seen_ts,
     "mqtt_seen_ts": mqtt_seen.get(device_id),
@@ -1919,17 +1928,25 @@ def _mqtt_presence_summary(now: Optional[float] = None) -> Dict[str, int]:
 
 
 def _record_mqtt_presence(
-  topic: str, payload_bytes: bytes, now: float
+  topic: str, payload_bytes: bytes, now: float, *, retained: bool = False
 ) -> Optional[Dict[str, Any]]:
   _, device_id, topic_kind = _parse_meshcore_topic(topic)
   if not device_id or topic_kind not in ("status", "internal", "packets"):
     return None
 
   was_online = device_id in mqtt_seen
+  first_battery = False
 
   if topic_kind == "status":
     mqtt_status_seen[device_id] = now
-    status_value = _extract_status_value(_parse_json_dict(payload_bytes))
+    obj = _parse_json_dict(payload_bytes)
+    status_value = _extract_status_value(obj)
+    telemetry = (obj or {}).get("stats")
+    if not retained and topic.count("/") == 3 and isinstance(telemetry, dict):
+      mv = telemetry.get("battery_mv")
+      if type(mv) is int and 0 < mv < 65535:
+        first_battery = device_id not in state.battery_reports
+        state.battery_reports[device_id] = (mv, now)
     if status_value:
       mqtt_status_values[device_id] = status_value
   elif topic_kind == "internal":
@@ -1949,6 +1966,8 @@ def _record_mqtt_presence(
   event = _mqtt_presence_payload(
     device_id, seen_devices.get(device_id) if source else None, now=now
   )
+  if first_battery:
+    event["first_battery"] = True
   event["topic_kind"] = topic_kind
   if not was_online and source:
     event["presence_transition"] = "online"
@@ -1964,6 +1983,7 @@ def _within_map_radius(lat: Any, lon: Any) -> bool:
 
 
 def _evict_device(device_id: str) -> bool:
+  state.battery_reports.pop(device_id, None)
   removed = False
   if device_id in devices:
     devices.pop(device_id, None)
@@ -2050,6 +2070,7 @@ def _node_api_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
   last_seen_iso = _iso_from_ts(last_seen)
   role_value = state.role or device_roles.get(device_id)
   device_role = _device_role_code(role_value)
+  battery = _battery_fields(device_id)
   return {
     "public_key": device_id,
     "name": (state.name or device_names.get(device_id) or ""),
@@ -2065,7 +2086,8 @@ def _node_api_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
     "last_seen": last_seen_iso,
     "timestamp": int(last_seen) if last_seen else None,
     "first_seen": last_seen_iso,
-    "battery_voltage": 0,
+    "battery_voltage": battery.get("battery_mv", 0) / 1000,
+    **battery,
   }
 
 
@@ -2456,12 +2478,16 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
   loop: asyncio.AbstractEventLoop = userdata["loop"]
 
   now = time.time()
-  mqtt_presence_event = _record_mqtt_presence(msg.topic, msg.payload, now)
+  mqtt_presence_event = _record_mqtt_presence(
+    msg.topic, msg.payload, now, retained=getattr(msg, "retain", False)
+  )
   if mqtt_presence_event:
     device_id = mqtt_presence_event["device_id"]
     should_broadcast = False
     transition = mqtt_presence_event.get("presence_transition")
-    if transition in ("online", "offline"):
+    if mqtt_presence_event.get("first_battery") and device_id in devices:
+      should_broadcast = True
+    elif transition in ("online", "offline"):
       should_broadcast = True
     elif mqtt_presence_event.get("mqtt_seen_ts") and device_id in devices:
       last_sent = last_seen_broadcast.get(device_id, 0)
@@ -3176,6 +3202,7 @@ async def reaper():
 
         for dev_id in stale:
           devices.pop(dev_id, None)
+          state.battery_reports.pop(dev_id, None)
           trails.pop(dev_id, None)
           state.last_seen_in_path.pop(dev_id, None)
           state.state_dirty = True
@@ -3243,6 +3270,9 @@ async def reaper():
       PATH_TTL_SECONDS if PATH_TTL_SECONDS > 0 else 0,
     )
     prune_after = max(retention_window * 3, 900) if retention_window > 0 else 86400
+    for key, report in _stable_dict_copy(state.battery_reports).items():
+      if key not in devices and now - report[1] > prune_after:
+        state.battery_reports.pop(key, None)
     for dev_id, last in _stable_dict_copy(seen_devices).items():
       if now - last > prune_after:
         seen_devices.pop(dev_id, None)

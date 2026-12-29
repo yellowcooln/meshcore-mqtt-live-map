@@ -25,6 +25,7 @@
 
 ## Features
 
+- Node popups show battery voltage and local receipt time when a live MQTT `/status` message includes `stats.battery_mv`. No radio polling, custom fields, or charge estimate. Readings reset on restart or node removal.
 - Live node markers, explicit device roles, node search, and MQTT presence indicators.
 - Animated routes with 1-, 2-, and 3-byte hop prefixes, path filters, and packet details.
 - Activity heatmaps, optional trails, retained route history, and incoming/outgoing peer statistics.

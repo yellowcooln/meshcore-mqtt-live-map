@@ -6244,6 +6244,9 @@ function makePopup(d) {
             title="Copy location"
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
+          ${Number.isInteger(d.battery_mv) && d.battery_mv > 0 && Number.isFinite(d.battery_received_ts)
+            ? `Battery: ${(d.battery_mv / 1000).toFixed(3)} V<br/>
+               Received via MQTT: ${escapeHtml(formatLastContact(d.battery_received_ts))}<br/>` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}
@@ -7500,6 +7503,10 @@ function handleRealtimeMessage(msg) {
     const d = deviceData.get(id);
     if (d) {
       if (msg.last_seen_ts) d.last_seen_ts = msg.last_seen_ts;
+      if (msg.battery_received_ts >= (d.battery_received_ts || 0)) {
+        d.battery_mv = msg.battery_mv;
+        d.battery_received_ts = msg.battery_received_ts;
+      }
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_seen_ts')) d.mqtt_seen_ts = msg.mqtt_seen_ts;
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_online_source')) d.mqtt_online_source = msg.mqtt_online_source;
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_status_ts')) d.mqtt_status_ts = msg.mqtt_status_ts;

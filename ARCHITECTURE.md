@@ -20,6 +20,7 @@ Current version: `1.10.5` (see `VERSIONS.md`).
 
 **Data flow:**
 1. MQTT broker publishes MeshCore packets
+   - Live `/status` reports associate integer `stats.battery_mv` with the topic node and server receipt time. Retained replays do not update this in-memory pair. Snapshots and presence events share it; the node API also exposes volts. The first reading for a mapped node bypasses presence throttling.
 2. Backend subscribes, decodes packets, extracts coordinates
 3. Backend broadcasts updates via WebSocket to connected clients
 4. Frontend renders nodes, routes, and heatmaps on a Leaflet map
