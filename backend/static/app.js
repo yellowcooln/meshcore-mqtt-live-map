@@ -733,8 +733,8 @@ if (validUnits.has(queryUnits)) {
   distanceUnits = queryUnits;
   localStorage.setItem('meshmapDistanceUnits', distanceUnits);
 }
-const NODE_RADIUS_MIN = 4;
-const NODE_RADIUS_MAX = 14;
+const NODE_RADIUS_MIN = 2;
+const NODE_RADIUS_MAX = 28;
 const envNodeRadius = Number(config.nodeRadius);
 const defaultNodeRadius = Number.isFinite(envNodeRadius) ? envNodeRadius : 8;
 let nodeMarkerRadius = defaultNodeRadius;

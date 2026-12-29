@@ -1,6 +1,7 @@
 # Versions
 
 ## v1.11.0 (12-29-2026)
+- Expanded the node size slider from 4–14 px to 2–28 px without changing the default or saved preferences.
 - Fixed a credential disclosure in production mode. The map no longer sends the operator’s `PROD_TOKEN` to browsers. Thanks to Ugur Celik for reporting it.
 - Added automatically renewed, 15-minute HttpOnly browser sessions for HTTP and WebSocket access using `itsdangerous` 2.2.0. Public maps remain public, optional Turnstile verification still applies, and installed clients can keep using their configured token.
 - Updated the service worker to retire old caches and avoid storing session pages. Added regression tests for authentication, session expiry, WebSocket origins, Turnstile, subpaths and browser storage.

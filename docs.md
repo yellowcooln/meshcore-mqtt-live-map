@@ -268,7 +268,7 @@ cache-first/offline-capable after the new worker takes control.
 - `CARTO_BASEMAP_KEY` is optional and is used only for CARTO satellite labels and server-generated dark social preview tiles. Without it, satellite imagery remains available without labels and dark previews fall back to OpenStreetMap.
 - Units toggle (km/mi) is site-wide; default from `DISTANCE_UNITS` and stored in localStorage.
 - Heat toggle defaults from `HEAT_DEFAULT_ON` on first load before any browser-local override exists.
-- Node size slider defaults from `NODE_MARKER_RADIUS` and persists in localStorage.
+- Node size slider (2–28 px radius) defaults from `NODE_MARKER_RADIUS` and persists in localStorage.
 - History link size slider defaults from `HISTORY_LINK_SCALE` and persists in localStorage.
 - Node search (name or key) and a labels toggle (persisted to localStorage).
 - The MQTT legend row has an `Only` button for a temporary MQTT-online-only view; it hides non-MQTT markers, trails, routes, hop markers, route details, and peer lines without persisting to localStorage or share links.

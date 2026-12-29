@@ -3,7 +3,7 @@ const meshmapHomePath = MESHMAP_APP_BASE ? `${MESHMAP_APP_BASE}/` : '/';
 const meshmapManifestPath = MESHMAP_APP_BASE
   ? `${MESHMAP_APP_BASE}/manifest.webmanifest`
   : '/manifest.webmanifest';
-const CACHE_NAME = 'meshmap-pwa-v25-battery-filter';
+const CACHE_NAME = 'meshmap-pwa-v26-node-size';
 const CORE_ASSETS = [meshmapManifestPath];
 
 self.addEventListener('install', (event) => {
