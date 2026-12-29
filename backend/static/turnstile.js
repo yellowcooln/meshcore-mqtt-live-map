@@ -195,24 +195,14 @@ const TurnstileAuth = {
         this.log(4, 'Token verified successfully');
         this.showSuccess();
         
-        // Store the auth token in cookie (sent with every request)
-        // Set with expires in 24 hours (86400 seconds)
-        const expiresIn = 86400;
-        const d = new Date();
-        d.setTime(d.getTime() + (expiresIn * 1000));
-        const expires = d.toUTCString();
-        const cookiePath = meshmapPublicPathPrefix()
-          ? `${meshmapPublicPathPrefix()}/`
-          : '/';
-        document.cookie = (
-          `meshmap_auth=${data.auth_token}; expires=${expires}; path=${cookiePath}; SameSite=Lax`
-        );
-        
-        this.log(4, `Cookie set: meshmap_auth`);
+        // The server sets the scoped HttpOnly verification cookie.
         
         // Redirect to map after a short delay
         setTimeout(() => {
-          window.location.href = meshmapApiPath('/map');
+          const params = new URLSearchParams(window.location.search);
+          for (const key of ['token', 'access_token', 'auth']) params.delete(key);
+          const query = params.toString();
+          window.location.href = meshmapApiPath('/map') + (query ? '?' + query : '');
         }, 1500);
 
       } else {

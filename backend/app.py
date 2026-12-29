@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Set, List, Tuple
 
+import browser_session as browser
 import httpx
 import paho.mqtt.client as mqtt
 import qrcode
@@ -2108,60 +2109,91 @@ def _history_edge_payload(edge: Dict[str, Any]) -> Dict[str, Any]:
   }
 
 
-def _extract_token(headers: Dict[str, str]) -> Optional[str]:
-  auth = headers.get("authorization")
-  if auth:
-    parts = auth.strip().split()
-    if len(parts) == 2 and parts[0].lower() == "bearer":
-      return parts[1]
-    return auth.strip()
-  return headers.get("x-access-token") or headers.get("x-token")
+def _credentials(conn):
+  for source, names in (
+    (conn.query_params, ("token", "access_token", "auth")),
+    (conn.headers, ("authorization", "x-token", "x-access-token")),
+  ):
+    for name in names:
+      if name not in source:
+        continue
+      values = (source.getlist(name) if hasattr(source, "getlist")
+                else [source[name]])
+      for value in values:
+        if name == "authorization":
+          parts = value.strip().split()
+          if len(parts) == 2 and parts[0].lower() == "bearer":
+            value = parts[1]
+          else:
+            value = value.strip()
+        yield value
 
 
-def _extract_cookie_token(headers: Dict[str, str], key: str) -> Optional[str]:
-  cookie = headers.get("cookie")
-  if not cookie:
-    return None
-  for part in cookie.split(";"):
-    part = part.strip()
-    if not part:
-      continue
-    if part.startswith(f"{key}="):
-      return part[len(key) + 1 :]
-  return None
+def _verified(conn):
+  if not TURNSTILE_ENABLED:
+    return True
+  proof = conn.cookies.get("meshmap_auth")
+  return bool(proof and turnstile_verifier and
+              turnstile_verifier.verify_auth_token(proof))
+
+
+def _map_response(request, content):
+  page = HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  if PROD_MODE and PROD_TOKEN and _verified(request):
+    browser.issue(request, page, _session_cookie_path())
+    page.headers["X-Map-Session"] = "issued"
+  return page
+
+
+def _same_origin(conn):
+  return conn.headers.getlist("origin") == [browser.origin(conn)]
+
+
+def _access(conn, socket=False):
+  """Return seconds remaining; unlimited for integrations and open mode."""
+  if not PROD_MODE:
+    return float("inf")
+  if not PROD_TOKEN:
+    return 0
+  supplied = list(_credentials(conn))
+  if supplied:
+    return float("inf") if all(v == PROD_TOKEN for v in supplied) else 0
+  if not hasattr(conn, "cookies") or not _verified(conn):
+    return 0
+  if (socket or "origin" in conn.headers) and not _same_origin(conn):
+    return 0
+  return browser.remaining(conn, _session_cookie_path())
 
 
 def _require_prod_token(request: Request) -> None:
-  if not PROD_MODE:
-    return
-  if not PROD_TOKEN:
+  if PROD_MODE and not PROD_TOKEN:
     raise HTTPException(status_code=503, detail="prod_token_not_set")
-  token = request.query_params.get("token"
-                                  ) or request.query_params.get("access_token")
-  if not token:
-    token = _extract_token(request.headers)
-  if token != PROD_TOKEN:
+  if not _access(request):
     raise HTTPException(status_code=401, detail="unauthorized")
+
+
+@app.middleware("http")
+async def session_cache_policy(request: Request, call_next):
+  response = await call_next(request)
+  if PROD_MODE and not request.url.path.startswith(public_app_path("/static/")):
+    response.headers["Cache-Control"] = "no-store"
+  return response
+
+
+@app.post("/session/renew", include_in_schema=False)
+def renew_session(request: Request):
+  if not PROD_MODE or not _same_origin(request) or list(_credentials(request)):
+    raise HTTPException(status_code=403)
+  _require_prod_token(request)
+  response = Response(status_code=204)
+  return browser.issue(request, response, _session_cookie_path())
 
 
 app.include_router(create_weather_router(_require_prod_token))
 
 
 def _ws_authorized(ws: WebSocket) -> bool:
-  if TURNSTILE_ENABLED and turnstile_verifier:
-    auth_token = _extract_cookie_token(ws.headers, "meshmap_auth") or \
-                 ws.query_params.get("auth") or \
-                 _extract_token(ws.headers)
-    if auth_token and turnstile_verifier.verify_auth_token(auth_token):
-      return True
-  if not PROD_MODE:
-    return True
-  if not PROD_TOKEN:
-    return False
-  token = ws.query_params.get("token") or ws.query_params.get("access_token")
-  if not token:
-    token = _extract_token(ws.headers)
-  return token == PROD_TOKEN
+  return bool(_access(ws, socket=True))
 
 
 def _load_state() -> None:
@@ -3280,8 +3312,10 @@ def _is_allowlisted_bot(request: Request) -> bool:
 
 def _check_turnstile_auth(request: Request) -> bool:
   """Check if user has valid Turnstile auth token."""
-  if not TURNSTILE_ENABLED or not turnstile_verifier:
+  if not TURNSTILE_ENABLED:
     return True
+  if not turnstile_verifier:
+    return False
 
   # Allowlist common embed bots (Discord, Slack, etc.)
   if _is_allowlisted_bot(request):
@@ -3496,8 +3530,6 @@ def root(request: Request):
       trail_info_suffix,
     "PROD_MODE":
       str(PROD_MODE).lower(),
-    "PROD_TOKEN":
-      PROD_TOKEN,
     "MAP_START_LAT":
       MAP_START_LAT,
     "MAP_START_LON":
@@ -3578,7 +3610,7 @@ def root(request: Request):
   content = _apply_branding(
     content, og_image_tag, twitter_image_tag, social_title
   )
-  return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  return _map_response(request, content)
 
 
 def _preview_tile_url(
@@ -3908,12 +3940,13 @@ def map_page(request: Request):
   """Serve the map page (with Turnstile auth check)."""
   # If Turnstile is enabled and user isn't authenticated, redirect to landing
   if TURNSTILE_ENABLED and not _check_turnstile_auth(request):
-    print("[map] Unauthenticated user accessing /map, redirecting to /")
-    home = html.escape(public_app_path("/"), quote=True)
-    return HTMLResponse(
-      f"<script>window.location.href = '{home}';</script>",
-      status_code=303,
-      headers={"Cache-Control": "no-store"},
+    query = urlencode([
+      (key, value) for key, value in request.query_params.multi_items()
+      if key.lower() not in ("token", "access_token", "auth")
+    ])
+    return RedirectResponse(
+      public_app_path("/") + ("?" + query if query else ""),
+      status_code=303, headers={"Cache-Control": "no-store"},
     )
 
   # Otherwise serve the map page
@@ -3967,7 +4000,6 @@ def map_page(request: Request):
     "HISTORY_LINK_SCALE": HISTORY_LINK_SCALE,
     "TRAIL_INFO_SUFFIX": trail_info_suffix,
     "PROD_MODE": str(PROD_MODE).lower(),
-    "PROD_TOKEN": PROD_TOKEN,
     "MAP_START_LAT": MAP_START_LAT,
     "MAP_START_LON": MAP_START_LON,
     "MAP_START_ZOOM": MAP_START_ZOOM,
@@ -4012,7 +4044,7 @@ def map_page(request: Request):
   content = _apply_branding(
     content, og_image_tag, twitter_image_tag, social_title
   )
-  return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  return _map_response(request, content)
 
 
 @app.get("/manifest.webmanifest")
@@ -4752,6 +4784,8 @@ async def verify_turnstile(request: Request):
     response.set_cookie(
       key="meshmap_auth",
       value=auth_token,
+      httponly=True,
+      secure=browser.origin(request).startswith("https:"),
       max_age=TURNSTILE_TOKEN_TTL_SECONDS,
       path=_session_cookie_path(),
       samesite="lax",
@@ -4802,7 +4836,19 @@ async def ws_endpoint(ws: WebSocket):
       timeout=max(0.01, WEBSOCKET_SEND_TIMEOUT_SECONDS),
     )
     while True:
-      await ws.receive_text()
+      remaining = _access(ws, socket=True)
+      if not remaining:
+        clients.discard(ws)
+        await ws.close(code=4001)
+        return
+      if remaining == float("inf"):
+        await ws.receive_text()
+        continue
+      # Recheck revocation even when the browser sends no messages.
+      try:
+        await asyncio.wait_for(ws.receive_text(), min(remaining, 2))
+      except asyncio.TimeoutError:
+        continue
   except (WebSocketDisconnect, asyncio.TimeoutError):
     pass
   except RuntimeError:

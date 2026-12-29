@@ -159,7 +159,7 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 
 Dark maps use keyless OpenFreeMap. CARTO is optional for satellite labels and server-generated dark social previews, not a prerequisite for the interactive dark map. See [optional CARTO configuration](./howto.md#optional-carto-key-for-satellite-labels-and-dark-previews).
 
-**Production authentication:** Turnstile is active only with `PROD_MODE=true`. Its browser authentication covers map/WebSocket sessions; protected API endpoints still require `PROD_TOKEN`. A browser verification cookie is not an API credential. See [production access](./docs.md#production-token).
+**Production access:** The map stays public. Visitors receive short-lived browser sessions, optionally gated by Turnstile. Keep `PROD_TOKEN` in installed integrations only. After upgrading, rotate previously exposed credentials. See [production access](./docs.md#production-token).
 
 ### Coverage age windows
 

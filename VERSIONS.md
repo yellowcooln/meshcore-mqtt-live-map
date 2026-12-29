@@ -1,5 +1,11 @@
 # Versions
 
+## v1.10.6 (12-29-2026)
+- Fixed a credential disclosure in production mode. The map no longer sends the operator’s `PROD_TOKEN` to browsers. Thanks to Ugur Celik for reporting it.
+- Added automatically renewed, 15-minute HttpOnly browser sessions for HTTP and WebSocket access using `itsdangerous` 2.2.0. Public maps remain public, optional Turnstile verification still applies, and installed clients can keep using their configured token.
+- Updated the service worker to retire old caches and avoid storing session pages. Added regression tests for authentication, session expiry, WebSocket origins, Turnstile, subpaths and browser storage.
+- **Upgrade:** Rotate previously exposed `PROD_TOKEN` values after upgrading, update integrations and clear any cached map HTML at your reverse proxy or CDN.
+
 ## v1.10.5 (12-09-2026)
 - Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.
 - Shortened popup Copy repeater/node links to the map path plus `node=<full-public-key>`, without copying view settings or authentication parameters. Share still captures the full view, existing long links remain valid, and linked nodes can reveal their hidden role for the visit without changing saved role filters.
