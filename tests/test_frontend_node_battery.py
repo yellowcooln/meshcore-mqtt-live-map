@@ -8,7 +8,7 @@ import pytest
 
 
 STATIC = Path(__file__).resolve().parents[1] / "backend/static"
-OK = '<span class="node-battery">4.123 V</span>'
+OK = '<span class="node-battery charge-high">4.123 V · ≈91%</span>'
 
 
 def _label(device, show_labels, show_battery):

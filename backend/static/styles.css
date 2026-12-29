@@ -821,6 +821,10 @@
       background: #7dd3fc;
     }
 
+    .node-battery.charge-high { background: #4ade80; }
+    .node-battery.charge-low { background: #fbbf24; }
+    .node-battery.charge-critical { background: #f87171; }
+
     .weather-wind-icon {
       background: transparent;
       border: 0;

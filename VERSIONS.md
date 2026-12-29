@@ -2,7 +2,7 @@
 
 ## v1.10.7 (12-29-2026)
 - Added opt-in `BATTERYINFO=TRUE` voltage badges, a Battery switch and persistent trend graphs. Adapted the toggle, label styling and tests from [@damalsEU](https://github.com/damalsEU)’s [issue #146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146).
-- Added battery voltage and MQTT receipt time to node popups from live `stats.battery_mv` reports ([#146](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146)). Retained replays and unrelated updates do not refresh the reading. No RF polling or battery percentage estimate is required.
+- Added battery voltage and color-coded single-cell charge estimates to node popups from live `stats.battery_mv` reports ([#146](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146)). Retained replays and unrelated updates do not refresh the reading. The map estimates charge locally with 4.20 V as full, without RF polling.
 - Updated `@michaelhart/meshcore-decoder` 0.3.0 → 0.4.0 ([#148](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/148)) and verified signed adverts with the new decoder.
 - Updated MapLibre GL 6.22.0 → 6.23.1 ([#150](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/150)), refreshed the stylesheet integrity hash and retired stale renderer caches, including the previous browser-session cache.
 - Updated `qrcode` 8.3 → 8.3.1 ([#149](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/149)) for mask and image fixes and FastAPI 0.168.1 → 0.168.4 ([#151](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/151)) for router cache handling.

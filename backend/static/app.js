@@ -3635,8 +3635,28 @@ function deviceBattery(d) {
   return Number.isInteger(mv) && mv > 0 && mv < 65535 ? mv : null;
 }
 
+// Rough resting-voltage curve for one conventional 4.2 V Li-ion/LiPo cell.
+function batteryPercent(mv) {
+  if (!Number.isInteger(mv) || mv < 2500 || mv > 4350) return null;
+  if (mv >= 4200) return 100;
+  if (mv <= 3200) return 0;
+  const curve = [[3200, 0], [3500, 5], [3700, 20], [3800, 40],
+                 [3850, 50], [3950, 70], [4100, 88], [4200, 100]];
+  for (let i = 1; i < curve.length; i++) {
+    const [end, high] = curve[i];
+    if (mv > end) continue;
+    const [start, low] = curve[i - 1];
+    const estimate = low + (mv - start) * (high - low) / (end - start);
+    return Math.min(99, Math.round(estimate));
+  }
+}
+
 function batteryBadgeHtml(mv) {
-  return `<span class="node-battery">${(mv / 1000).toFixed(3)} V</span>`;
+  const pct = batteryPercent(mv);
+  const volts = `${(mv / 1000).toFixed(3)} V`;
+  if (pct === null) return `<span class="node-battery">${volts}</span>`;
+  const level = pct < 20 ? 'critical' : pct < 50 ? 'low' : 'high';
+  return `<span class="node-battery charge-${level}">${volts} · ≈${pct}%</span>`;
 }
 
 function batteryGraph(history) {
@@ -6285,9 +6305,8 @@ function makePopup(d) {
             title="Copy location"
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
-          ${Number.isInteger(d.battery_mv) && d.battery_mv > 0 && Number.isFinite(d.battery_received_ts)
-            ? `Battery: ${(d.battery_mv / 1000).toFixed(3)} V<br/>
-               Received via MQTT: ${escapeHtml(formatLastContact(d.battery_received_ts))}<br/>${batteryGraph(d.battery_history)}` : ``}
+          ${deviceBattery(d)
+            ? `Battery: ${batteryBadgeHtml(d.battery_mv)}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}

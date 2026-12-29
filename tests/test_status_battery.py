@@ -38,12 +38,10 @@ def test_battery_receipt(monkeypatch):
 def test_battery_popup():
   js = Path(__file__).parents[1] / "backend/static/app.js"
   code = js.read_text().split("function makePopup(d) {")[1].split("\n}")[0]
-  graph = js.read_text().split("function batteryGraph(history) {")[1]
-  graph = graph.split("\n}")[0]
-  subprocess.run(["node", "-e", """
-function batteryGraph(history) {
-""" + graph + """
-}
+  source = js.read_text()
+  helpers = source[source.index("function deviceBattery("):
+                   source.index("function updateMarkerLabel(")]
+  subprocess.run(["node", "-e", helpers + """
 const assert = require('node:assert/strict');
 const escapeHtml = String, escapeHtmlAttr = String, formatLastContact = String;
 const getLastSeenTs = () => 99, deviceShortId = () => 'ABC';
@@ -59,5 +57,11 @@ const html = makePopup({...d, battery_mv:4123, battery_received_ts:20});
 assert(html.includes('4.123 V'));
 assert(batteryGraph([[1, 4100], [301, 4050]]).includes('4.050–4.100 V'));
 assert.equal(batteryGraph([[1, 4100]]), '');
-assert(html.includes('Received via MQTT: 20'));
+assert(!html.includes('Received via MQTT'));
+assert(html.includes('≈91%'));
+for (const [mv, pct] of [[2500,0],[3200,0],[3700,20],[3850,50],
+                         [4199,99],[4200,100],[4279,100],[5000,null]]) {
+  assert.equal(batteryPercent(mv), pct);
+}
+assert(!batteryBadgeHtml(12000).includes('%'));
 """], check=True, timeout=10)
