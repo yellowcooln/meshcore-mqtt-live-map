@@ -4,3 +4,4 @@ paho-mqtt==2.2.0
 httpx==0.29.0
 Pillow==13.0.0
 qrcode==8.3.1
+itsdangerous==2.2.0

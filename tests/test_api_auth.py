@@ -226,7 +226,7 @@ def test_ws_authorized_in_prod_mode_accepts_query_and_header_tokens(monkeypatch)
   ) is False
 
 
-def test_ws_authorized_allows_turnstile_auth_token(monkeypatch):
+def test_ws_requires_map_session_not_just_turnstile(monkeypatch):
   monkeypatch.setattr(app, "TURNSTILE_ENABLED", True)
   monkeypatch.setattr(
     app,
@@ -237,13 +237,13 @@ def test_ws_authorized_allows_turnstile_auth_token(monkeypatch):
   monkeypatch.setattr(app, "PROD_TOKEN", "secret-token")
 
   cookie_ws = _DummyWebSocket(headers={"cookie": "meshmap_auth=good-auth-token"})
-  assert app._ws_authorized(cookie_ws) is True
+  assert app._ws_authorized(cookie_ws) is False
 
   query_ws = _DummyWebSocket(query_params={"auth": "good-auth-token"})
-  assert app._ws_authorized(query_ws) is True
+  assert app._ws_authorized(query_ws) is False
 
   header_ws = _DummyWebSocket(headers={"authorization": "Bearer good-auth-token"})
-  assert app._ws_authorized(header_ws) is True
+  assert app._ws_authorized(header_ws) is False
 
   bad_ws = _DummyWebSocket(headers={"cookie": "meshmap_auth=bad-token"})
   assert app._ws_authorized(bad_ws) is False

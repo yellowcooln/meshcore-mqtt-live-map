@@ -309,7 +309,7 @@ if (!validLayers.has(queryLayer) && validLayers.has(storedLayer)) {
 }
 
 const prodMode = String(config.prodMode).toLowerCase() === 'true';
-const apiToken = config.prodToken || '';
+
 const qrCodeButtonEnabled =
   String(config.qrCodeButtonEnabled).toLowerCase() === 'true';
 const routeHistoryEnabled =
@@ -326,14 +326,7 @@ if (map.attributionControl) {
     `<a href="${privacyHref}" target="_blank" rel="noopener">Privacy</a>`
   );
 }
-const tokenHeaders = () => (prodMode && apiToken ? { 'x-access-token': apiToken } : {});
-const withToken = (path) => {
-  const resolved = apiPath(path);
-  if (!prodMode || !apiToken) return resolved;
-  const url = new URL(resolved, window.location.origin);
-  url.searchParams.set('token', apiToken);
-  return `${url.pathname}${url.search}`;
-};
+
 
 const markers = new Map();   // device_id -> Leaflet marker
 const polylines = new Map(); // device_id -> Leaflet polyline
@@ -1217,7 +1210,7 @@ function successRateToColor(rate) {
 
 async function fetchCoverageData() {
   try {
-    const response = await fetch(withToken('/coverage'));
+    const response = await fetch(apiPath('/coverage'));
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
       throw new Error(`HTTP ${response.status}: ${errorText}`);
@@ -1669,9 +1662,7 @@ function buildRadarCountryLookupUrl(lat, lon) {
   lookup.searchParams.set('lon', String(lon));
   lookup.searchParams.set('zoom', '3');
   lookup.searchParams.set('addressdetails', '1');
-  if (lookup.origin === window.location.origin && prodMode && apiToken) {
-    lookup.searchParams.set('token', apiToken);
-  }
+
   return lookup.toString();
 }
 
@@ -1867,9 +1858,7 @@ async function fetchWeatherWindSamples(points) {
   url.searchParams.set('longitude', lonCsv);
   url.searchParams.set('current', 'wind_speed_10m,wind_direction_10m');
   url.searchParams.set('wind_speed_unit', distanceUnits === 'mi' ? 'mph' : 'kmh');
-  if (url.origin === window.location.origin && prodMode && apiToken) {
-    url.searchParams.set('token', apiToken);
-  }
+
   const response = await fetch(url.toString(), { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
@@ -3368,7 +3357,7 @@ async function selectPeerNode(deviceId) {
     peersMeta.hidden = true;
   }
   try {
-    const res = await fetch(withToken(`/peers/${encodeURIComponent(deviceId)}`), { headers: tokenHeaders() });
+    const res = await fetch(apiPath(`/peers/${encodeURIComponent(deviceId)}`));
     if (!res.ok) {
       throw new Error(`peers ${res.status}`);
     }
@@ -6196,7 +6185,7 @@ function makePopup(d) {
     box_size: '14',
     border: '4'
   });
-  const qrCodeUrl = publicKey ? withToken(`/qr?${qrParams.toString()}`) : '';
+  const qrCodeUrl = publicKey ? apiPath(`/qr?${qrParams.toString()}`) : '';
   const popupId = publicKey
     ? `<button
         type="button"
@@ -7336,7 +7325,7 @@ function upsertRoute(r, skipHeat = false) {
 
 async function initialSnapshot() {
   try {
-    const res = await fetch(withToken('/snapshot'), { headers: tokenHeaders() });
+    const res = await fetch(apiPath('/snapshot'));
     const snap = await res.json();
     // The stream supersedes this startup response, even after a disconnect.
     if (wsSnapshotAccepted) return;
@@ -7483,7 +7472,8 @@ function handleWsVisibilityChange() {
   }
   if (wsPausedForHidden) {
     wsPausedForHidden = false;
-    connectWS();
+    if (prodMode) renewMapSession();
+    else connectWS();
   }
 }
 document.addEventListener('visibilitychange', handleWsVisibilityChange);
@@ -7561,20 +7551,62 @@ function handleRealtimeMessage(msg) {
   }
 }
 
+// Keep the current view. A renewed cookie is used by the next handshake;
+// the server closes the old socket at its original expiry.
+let renewalTimer;
+let renewalPending;
+let renewalFailures = 0;
+function scheduleRenewal(delay = 12 * 60 * 1000) {
+  clearTimeout(renewalTimer);
+  renewalTimer = setTimeout(renewMapSession, delay);
+}
+
+function renewMapSession() {
+  if (renewalPending) return renewalPending;
+  clearTimeout(renewalTimer);
+  renewalPending = (async () => {
+    const opts = { cache: 'no-store', credentials: 'same-origin',
+      mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000) };
+    const res = await fetch(apiPath('/session/renew'), { ...opts, method: 'POST' });
+    if (res.status === 401) {
+      // Waking after expiry uses the normal, challenge-aware entry point.
+      const page = await fetch(apiPath('/'), opts);
+      if (!page.ok) throw new Error('Map unavailable');
+      if (!page.headers.has('X-Map-Session')) {
+        if (config.turnstileEnabled === 'true' &&
+            (await page.text()).includes('id="turnstile-container"')) {
+          location.assign(apiPath('/') + location.search + location.hash);
+          return;
+        }
+        throw new Error('Session unavailable');
+      }
+    } else if (res.status !== 204) throw new Error('Renewal unavailable');
+    scheduleRenewal();
+    connectWS();
+  })().catch(() => {
+    if (++renewalFailures <= 5) scheduleRenewal(1000 * 2 ** renewalFailures);
+  }).finally(() => { renewalPending = null; });
+  return renewalPending;
+}
+
 function connectWS() {
   if (wsPausedForHidden || ws) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const wsSuffix = (prodMode && apiToken) ? `?token=${encodeURIComponent(apiToken)}` : '';
-  const socket = new WebSocket(`${proto}://${location.host}${apiPath('/ws')}${wsSuffix}`);
+
+  const socket = new WebSocket(`${proto}://${location.host}${apiPath('/ws')}`);
   ws = socket;
 
   socket.onopen = () => console.log("ws connected");
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     if (ws !== socket) return;
     ws = null;
     clearQueuedWsMessages();
     console.log("ws disconnected, retrying...");
-    setTimeout(connectWS, 1500);
+    if (prodMode && [1008, 4001].includes(event?.code)) {
+      if (++renewalFailures <= 5) scheduleRenewal(500 * 2 ** renewalFailures);
+    } else {
+      setTimeout(connectWS, 1500);
+    }
   };
 
   socket.onmessage = (ev) => {
@@ -7583,6 +7615,7 @@ function connectWS() {
 
     if (msg.type === "snapshot") {
       wsSnapshotAccepted = true;
+      if (prodMode) renewalFailures = 0;
       // The snapshot replaces earlier work; a sliced old drain must not replay
       // over it after this connection's authoritative state has been applied.
       clearQueuedWsMessages();
@@ -7714,6 +7747,13 @@ function scheduleLosCheck(force = false, options = {}) {
   }, delay);
 }
 
+if (prodMode) {
+  scheduleRenewal();
+  window.addEventListener('online', renewMapSession);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) renewMapSession();
+  });
+}
 initialSnapshot();
 connectWS();
 setStats();
@@ -7879,6 +7919,7 @@ function buildMapShareUrl(options = {}) {
   const zoom = options.zoom == null ? map.getZoom() : options.zoom;
   const url = new URL(window.location.href);
   clearLinkedDeviceParams(url);
+  for (const key of ['token', 'access_token', 'auth']) url.searchParams.delete(key);
   if (Number.isFinite(lat)) url.searchParams.set('lat', lat.toFixed(5));
   if (Number.isFinite(lon)) url.searchParams.set('lon', lon.toFixed(5));
   url.searchParams.set('zoom', String(zoom));

@@ -230,9 +230,7 @@ cache-first/offline-capable after the new worker takes control.
   `TURNSTILE_ENABLED`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`,
   `TURNSTILE_API_URL`, and `TURNSTILE_TOKEN_TTL_SECONDS`.
 - `PROD_MODE`/`PROD_TOKEN` must be passed into the container (compose now forwards them).
-- Turnstile auth is used for the map page + WebSocket session flow
-  (`meshmap_auth` cookie or `?auth=` on `/ws`), while protected API routes still
-  require `PROD_TOKEN`.
+- See [Production Token](#production-token) for public browser sessions and machine access.
 - Discord/social embeds can be preserved under Turnstile with
   `TURNSTILE_BOT_BYPASS` and `TURNSTILE_BOT_ALLOWLIST`.
 
@@ -415,8 +413,7 @@ If routes aren’t visible:
 - Units toggle defaults from `DISTANCE_UNITS` and persists in localStorage.
 - Mobile LOS selection supports long-press on nodes.
 - History tool visibility no longer persists (always off unless `history=on` in the URL).
-- WebSocket auth accepts `?auth=<turnstile_token>` for Turnstile-gated sessions.
-- Protected API routes keep requiring `PROD_TOKEN` even when Turnstile auth is active.
+- Browser HTTP and WebSocket access use the same expiring session.
 - `/api/nodes` now defaults to flat `data` arrays with a top-level `nodes` alias for client compatibility.
 - `/api/nodes` now applies `updated_since` automatically (use `mode=full` to force full snapshots).
 - Route IDs are observer-aware (`message_hash:receiver_id`) so multi-observer receptions do not overwrite each other.
@@ -446,8 +443,8 @@ Storage + server:
 - `STATE_SAVE_INTERVAL` (seconds between state saves)
 - `WEBSOCKET_SEND_TIMEOUT_SECONDS` (per-client WebSocket send timeout; default `10`, allowing time for JWT authentication swaps)
 - `WEB_PORT` (host port for the web UI)
-- `PROD_MODE` (true to require a token for API + WS)
-- `PROD_TOKEN` (required token; send via `?token=` or `Authorization: Bearer`)
+- `PROD_MODE` (enforce browser sessions or integration credentials on gated endpoints)
+- `PROD_TOKEN` (required in production; operator and installed clients only)
 
 Backups:
 - when enabled, the server writes timestamped `meshmap-backup-YYYY-MM-DDTHH-MM-SS.tar.gz` archives to `BACKUP_DIR`
@@ -609,10 +606,28 @@ PROD_TOKEN=<random-string>
 
 Turnstile protection is also gated by `PROD_MODE=true`. If `PROD_MODE=false`,
 Turnstile stays off even when `TURNSTILE_ENABLED=true`.
-When Turnstile is enabled, browser sessions can authenticate the map + WebSocket
-with a Turnstile auth token (`meshmap_auth` cookie or `?auth=` on `/ws`), but
-protected API routes (`/snapshot`, `/api/nodes`, `/peers/{id}`) still require
-`PROD_TOKEN`.
+The map remains public. Visiting `/` or `/map` automatically grants a signed
+15-minute `meshmap_session` cookie after any required verification. This
+separates integration credentials from visitors; it does not prevent collection
+of public data. The HttpOnly, SameSite=Lax cookie is scoped to `APP_BASE_PATH`.
+The client renews it with a same-origin POST to `/session/renew` before expiry.
+An expired browser returns through normal map entry. Turnstile proof alone
+is not a map session; expiry or revocation requires a new challenge. Browser
+sockets must send the exact Origin and reconnect with a fresh snapshot when
+their original session expires. Keep the default single worker: the signing
+key and challenge state are process-local and restart invalidates them.
+
+Use a dedicated HTTPS hostname. Preserve the public Host (including any
+nondefault port), Origin and WebSocket upgrades. Do not cache HTML, API or
+session responses at the proxy. Public DNS names default to Secure cookies.
+For direct development HTTP use localhost or a private IP; when terminating
+TLS for those names, pass the scheme via Uvicorn's trusted proxy configuration
+(`FORWARDED_ALLOW_IPS` restricted to the actual ingress). Never trust arbitrary
+forwarded headers. Keep the origin inaccessible to untrusted direct clients.
+
+After all instances and cached clients have upgraded, **rotate any previously
+exposed token** and update installed integrations together. Clear old edge
+caches and reload long-lived tabs. A rollback can expose the token again.
 Ensure `PROD_MODE`/`PROD_TOKEN` are set in `.env` (docker-compose passes them through).
 
 Generate a token:
@@ -620,16 +635,17 @@ Generate a token:
 openssl rand -hex 32
 ```
 
-Use it:
-- HTTP: `http://host:8080/snapshot?token=YOUR_TOKEN`
-- WS: `ws://host:8080/ws?token=YOUR_TOKEN`
-- Or send `Authorization: Bearer YOUR_TOKEN`
+For HTTP and WebSocket integrations prefer the `Authorization` header with
+scheme `Bearer` and the configured token over HTTPS/WSS. Legacy `X-Token`,
+`X-Access-Token`, `token` and `access_token` query forms remain supported.
+Avoid URLs containing credentials: logs and history may retain them. Invalid
+explicit credentials are rejected even if a valid browser cookie is present.
 
 
 ## API
 The backend exposes a nodes API for external tools (e.g. MeshBuddy):
 
-- `GET /api/nodes?token=YOUR_TOKEN`
+- `GET /api/nodes`
   - Default response: `{"data":[...], "nodes":[...]}`
   - Optional: `format=nested` returns `{"data":{"nodes":[...]}}`
   - `updated_since` applies delta filtering automatically
@@ -637,10 +653,10 @@ The backend exposes a nodes API for external tools (e.g. MeshBuddy):
 
 Example:
 ```
-https://your-host/api/nodes?token=YOUR_TOKEN
-https://your-host/api/nodes?token=YOUR_TOKEN&updated_since=2025-01-01T12:00:00Z
-https://your-host/api/nodes?token=YOUR_TOKEN&format=nested
-https://your-host/api/nodes?token=YOUR_TOKEN&mode=full
+https://your-host/api/nodes
+https://your-host/api/nodes?updated_since=2025-01-01T12:00:00Z
+https://your-host/api/nodes?format=nested
+https://your-host/api/nodes?mode=full
 ```
 
 Each node includes:
@@ -653,7 +669,7 @@ Beacon browser navigation (not a data API):
 - The endpoint is prefixed by `APP_BASE_PATH` like other map routes. Successful redirects are `Cache-Control: no-store`; the API origin and map credentials are not sent to the redirect target.
 
 Peer summary:
-- `GET /peers/{device_id}?token=YOUR_TOKEN`
+- `GET /peers/{device_id}`
   - Returns incoming/outgoing neighbors with counts/percentages from route history and `distance_m` when both endpoints have coordinates.
 
 Boundary mode:

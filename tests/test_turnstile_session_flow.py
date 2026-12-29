@@ -74,6 +74,7 @@ class _SessionFlow:
     assert issued.expires_at - issued.created_at == ttl
     cookie = SimpleCookie(response.headers["set-cookie"])["meshmap_auth"]
     assert cookie.value == token
+    assert cookie["httponly"]
     assert cookie["path"] == (self.module.APP_BASE_PATH or "/")
     assert cookie["max-age"] == str(ttl)
     assert cookie["samesite"].lower() == "lax"
@@ -91,7 +92,9 @@ class _SessionFlow:
 
   def snapshot(self):
     # No ?auth=, ?token= or Authorization: the jar supplies the cookie.
-    with self.client.websocket_connect(self.path("/ws")) as websocket:
+    with self.client.websocket_connect(
+      self.path("/ws"), headers={"origin": "http://testserver"}
+    ) as websocket:
       snapshot = websocket.receive_json()
       assert snapshot["type"] == "snapshot"
       assert snapshot["devices"] == {}
@@ -109,9 +112,10 @@ def _unauthenticated(flow):
   assert f'data-app-base-path="{flow.module.APP_BASE_PATH}"' in landing.text
   assert flow.path("/static/turnstile.js") in landing.text
   assert 'id="map"' not in landing.text
-  denied = flow.client.get(flow.path("/map"))
+  denied = flow.client.get(flow.path("/map?zoom=8&token=discard"))
   assert denied.status_code == 303
-  assert f"window.location.href = '{flow.path('/')}';" in denied.text
+  assert denied.headers["location"] == flow.path("/?zoom=8")
+  assert "meshmap_session" not in flow.client.cookies
   flow.reject_ws()
   flow.reject_ws(headers={"cookie": "meshmap_auth=unissued-token"})
   flow.reject_ws("?auth=unissued-token")
@@ -152,11 +156,21 @@ def _cookie_session(flow):
     assert 'id="turnstile-container"' not in response.text
     assert 'data-turnstile-enabled="true"' in response.text
     assert f'data-app-base-path="{flow.module.APP_BASE_PATH}"' in response.text
+    assert PROD_TOKEN not in response.text
+    assert "data-prod-token" not in response.text
+    assert flow.client.get(flow.path("/api/nodes")).status_code == 200
   flow.snapshot()
   flow.snapshot()  # Reconnect without reconstructing any client token cache.
   token = flow.client.cookies.get("meshmap_auth")
   assert flow.verifier.verify_auth_token(token) is True
   assert list(flow.verifier.issued_tokens) == [token]
+  renew = flow.path("/session/renew")
+  origin = {"origin": "http://testserver"}
+  assert flow.client.post(renew, headers=origin).status_code == 204
+  flow.verifier.issued_tokens.pop(token)
+  assert flow.client.post(renew, headers=origin).status_code == 401
+  assert flow.client.get(flow.path("/api/nodes")).status_code == 401
+  flow.reject_ws(headers=origin)
   flow.client.cookies.clear()
   flow.reject_ws()
 
@@ -164,13 +178,21 @@ def _cookie_session(flow):
 def _expired_session(flow):
   token = flow.issue()
   assert flow.verifier.verify_auth_token(token) is True
+  assert flow.client.get(flow.path("/map")).status_code == 200
+  session = flow.client.cookies["meshmap_session"]
   expires_at = flow.verifier.issued_tokens[token].expires_at
   # Use a real one-second configured TTL, not a stubbed verifier or clock.
   time.sleep(max(0, expires_at - time.time()) + 0.05)
   flow.client.cookies.clear()
   # Explicitly transmit the expired token; cookie-jar expiry alone is not
   # evidence that the server rejected it.
-  headers = {"cookie": f"meshmap_auth={token}"}
+  headers = {
+    "cookie": f"meshmap_auth={token}; meshmap_session={session}",
+    "origin": "http://testserver",
+  }
+  assert flow.client.get(flow.path("/snapshot"), headers=headers).status_code == 401
+  renew = flow.path("/session/renew")
+  assert flow.client.post(renew, headers=headers).status_code == 401
   flow.reject_ws(headers=headers)
   assert token not in flow.verifier.issued_tokens
   flow.reject_ws("?auth=" + token)

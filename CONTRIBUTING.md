@@ -8,7 +8,7 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 3) Verify: `curl -s http://localhost:8080/snapshot`
 
 ## Versioning
-- Current version: `1.10.5` (see `VERSIONS.md`).
+- Current version: `1.10.7` (see `VERSIONS.md`).
 - Update `VERSION.txt` when adding features.
 - Append a new section to `VERSIONS.md` describing the change set.
 
@@ -36,6 +36,7 @@ Thanks for helping improve the MeshCore Live Map. This repo is intentionally lig
 - `curl -s http://localhost:8080/stats` to confirm MQTT ingest.
 - Open the map: confirm markers, LOS, and propagation behave as expected.
 - Propagation check: verify TX antenna gain (dBi) changes range, and default Rx AGL is 1m.
+- Run `python -m pytest -q tests/test_public_map_sessions.py tests/test_api_auth.py tests/test_turnstile_session_flow.py tests/test_frontend_auth_storage.py tests/test_subpath_assets.py` before the full suite. Use synthetic credentials and isolated state. Verify both entry points, cookie-only API and WebSocket traffic, expiry, wake and renewal across a real 15-minute boundary in a browser. Check service worker upgrades and inspect requests without recording credentials.
 - Turnstile only activates when `PROD_MODE=true`; if you are testing Turnstile,
   set `PROD_MODE=true` plus the `TURNSTILE_*` env vars.
 - If `COVERAGE_API_URL` is blank, confirm the Coverage button is hidden.

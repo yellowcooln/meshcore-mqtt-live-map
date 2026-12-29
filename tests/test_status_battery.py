@@ -41,7 +41,7 @@ def test_battery_popup():
 const assert = require('node:assert/strict');
 const escapeHtml = String, escapeHtmlAttr = String, formatLastContact = String;
 const getLastSeenTs = () => 99, deviceShortId = () => 'ABC';
-const meshCoreContactTypeForDevice = () => 2, withToken = String;
+const meshCoreContactTypeForDevice = () => 2, apiPath = String;
 const resolveRole = () => 'repeater', isMqttOnline = () => true;
 const qrCodeButtonEnabled = false;
 function makePopup(d) {

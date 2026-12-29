@@ -231,6 +231,7 @@ def test_full_map_share_still_includes_the_current_view_settings():
   # Characterization: this existing action is intentionally not shortened.
   case = r"""
 const url = new URL(buildMapShareUrl());
+assert.equal(url.searchParams.has('auth'), false);
 assert.equal(url.pathname, '/socal/map');
 assert.equal(url.searchParams.has('node'), false);
 assert.equal(url.searchParams.has('repeater'), false);
