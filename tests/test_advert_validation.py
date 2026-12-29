@@ -40,8 +40,8 @@ def worker(tmp_path, monkeypatch):
   if not package.exists():
     if "MESHCORE_TEST_NODE_MODULES" in os.environ:
       pytest.fail("Configured packet-decoder test dependency is missing")
-    pytest.skip("Install @michaelhart/meshcore-decoder@0.3.0 for real worker tests")
-  assert json.loads(package.read_text())["version"] == "0.3.0"
+    pytest.skip("Install @michaelhart/meshcore-decoder@0.4.0 for real worker tests")
+  assert json.loads(package.read_text())["version"] == "0.4.0"
   (tmp_path / "node_modules").symlink_to(modules.resolve(), target_is_directory=True)
   tree = ast.parse(Path(decoder.__file__).read_text())
   fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
