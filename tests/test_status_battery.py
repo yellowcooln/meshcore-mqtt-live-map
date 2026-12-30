@@ -105,8 +105,11 @@ assert(batteryGraph([[1, 4100], [301, 4050]]).includes('<time'));
 assert(!html.includes('Received via MQTT'));
 assert(html.includes('≈91%'));
 assert(makePopup({...d,battery_mv:3785,battery_pct_est:65}).includes('3.785 V · ≈65%'));
-assert(batteryBadgeHtml(3072,6).includes('≈6%'));
-assert(batteryBadgeHtml(3785,0).includes('≈0%'));
+assert(batteryBadgeHtml(3072,6).includes('>6%</span>'));
+assert(batteryBadgeHtml(3785,0).includes('>0%</span>'));
+assert(batteryBadgeHtml(3785,65).includes('>65%</span>'));
+assert(batteryBadgeHtml(3785).includes('>≈37%</span>'));
+assert(batteryBadgeHtml(12600).includes('>12.600 V</span>'));
 assert(batteryBadgeHtml(3785,65).includes('charge-high'));
 for (const bad of [null, undefined, true, '65', -1, 101]) assert(batteryBadgeHtml(3785,bad).includes('≈37%'));
 for (const [mv, pct] of [[2500,0],[3200,0],[3700,20],[3850,50],

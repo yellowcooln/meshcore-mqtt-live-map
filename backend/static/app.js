@@ -3665,13 +3665,14 @@ function batteryPercent(mv) {
   }
 }
 
-function batteryBadgeHtml(mv, reported) {
+function batteryBadgeHtml(mv, reported, detailed = false) {
   const supplied = Number.isFinite(reported) && reported >= 0 && reported <= 100;
   const pct = supplied ? Math.round(reported) : batteryPercent(mv);
   const volts = `${(mv / 1000).toFixed(3)} V`;
   if (pct === null) return `<span class="node-battery">${volts}</span>`;
   const level = pct < 20 ? 'critical' : pct < 50 ? 'low' : 'high';
-  return `<span class="node-battery charge-${level}">${volts} · ≈${pct}%</span>`;
+  const prefix = detailed ? `${volts} · ≈` : (supplied ? '' : '≈');
+  return `<span class="node-battery charge-${level}">${prefix}${pct}%</span>`;
 }
 
 function batteryGraph(history) {
@@ -6327,7 +6328,7 @@ function makePopup(d) {
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
           ${deviceBattery(d)
-            ? `Battery: ${batteryBadgeHtml(d.battery_mv, d.battery_pct_est)}<br/>${batteryGraph(d.battery_history)}` : ``}
+            ? `Battery: ${batteryBadgeHtml(d.battery_mv, d.battery_pct_est, true)}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}
