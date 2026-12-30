@@ -1743,6 +1743,12 @@ async def _git_check_loop() -> None:
 BATTERY_LIMIT = 10000
 
 
+def _battery_sample(ts, mv, pct=None):
+  if type(pct) in (int, float) and 0 <= pct <= 100:
+    return (ts, mv, pct)
+  return (ts, mv)
+
+
 def _battery_key(key: str) -> str:
   return key.upper() if re.fullmatch(r"[0-9a-fA-F]{64}", key) else key
 
@@ -1752,7 +1758,8 @@ def _battery_fields(device_id: str) -> Dict[str, Any]:
   if not BATTERYINFO or not report:
     return {}
   return {"battery_mv": report[0], "battery_received_ts": report[1],
-          "battery_history": report[2]}
+          "battery_pct_est": report[2][-1][2] if len(report[2][-1]) == 3 else None,
+          "battery_history": [row[:2] for row in report[2]]}
 
 
 def _device_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
@@ -1969,12 +1976,13 @@ def _record_mqtt_presence(
         if samples and samples[-1][0] // 300 == now // 300:
           samples = samples[:-1]
         state.battery_reports[key] = (
-          mv, now, samples[-47:] + ((now, mv),)
+          mv, now, samples[-47:] + (_battery_sample(now, mv, telemetry.get("battery_pct_est")),)
         )
         state.state_dirty = True
     # A standalone voltage report is not a heartbeat or an advert.
     if (BATTERYINFO and not status_value and isinstance(telemetry, dict)
-        and set(telemetry) == {"battery_mv"} and topic.count("/") == 3):
+        and telemetry and telemetry.keys() <= {"battery_mv", "battery_pct_est"}
+        and topic.count("/") == 3):
       fields = _battery_fields(key)
       return {"type": "battery", "device_id": device_id, **fields,
               "first_battery": first_battery,
@@ -2290,15 +2298,15 @@ def _load_state() -> None:
         continue
       samples = []
       for row in rows[-48:]:
-        if not isinstance(row, list) or len(row) != 2:
+        if not isinstance(row, list) or len(row) not in (2, 3):
           continue
-        ts, mv = row
+        ts, mv = row[:2]
         if (type(ts) in (float, int) and 0 < ts <= now
             and type(mv) is int and 0 < mv < 65535
             and (not samples or ts > samples[-1][0])):
-          samples.append((ts, mv))
+          samples.append(_battery_sample(*row))
       if samples:
-        ts, mv = samples[-1]
+        ts, mv = samples[-1][:2]
         state.battery_reports[_battery_key(key)] = (mv, ts, tuple(samples))
   trails.clear()
   trails.update(data.get("trails") or {})

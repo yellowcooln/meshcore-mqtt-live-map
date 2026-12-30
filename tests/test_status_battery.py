@@ -6,6 +6,24 @@ import app
 import state
 
 
+def test_publisher_charge(monkeypatch):
+  monkeypatch.setattr(app, 'BATTERYINFO', True)
+  monkeypatch.setattr(state, 'battery_reports', {})
+  topic = 'meshcore/BYU/LAB/status'
+  for n, (value, expected) in enumerate([(65, 65), (0, 0), (100, 100), (64.5, 64.5),
+      (True, None), ('65', None), (-1, None), (101, None), (None, None), (65, 65)]):
+    raw = json.dumps({'stats': {'battery_mv': 3785, 'battery_pct_est': value}}).encode()
+    event = app._record_mqtt_presence(topic, raw, 100+n)
+    assert event['type'] == 'battery'
+    assert event.get('battery_pct_est') == expected
+  voltage = b'{"stats":{"battery_mv":3072}}'
+  app._record_mqtt_presence(topic, voltage, 120, retained=True)
+  assert app._battery_fields('LAB')['battery_pct_est'] == 65
+  assert app._record_mqtt_presence(topic, voltage, 121).get('battery_pct_est') is None
+  assert app._record_mqtt_presence(topic, b'{"stats":{"battery_pct_est":65}}', 122)['type'] == 'battery'
+  assert app._battery_fields('LAB')['battery_received_ts'] == 121
+
+
 def test_battery_receipt(monkeypatch):
   monkeypatch.setattr(app, "BATTERYINFO", True)
   monkeypatch.setattr(state, "battery_reports", {})
@@ -86,6 +104,11 @@ assert(batteryGraph([[1, 4100], [301, 4050]]).includes('Min 4.050 V · Max 4.100
 assert(batteryGraph([[1, 4100], [301, 4050]]).includes('<time'));
 assert(!html.includes('Received via MQTT'));
 assert(html.includes('≈91%'));
+assert(makePopup({...d,battery_mv:3785,battery_pct_est:65}).includes('3.785 V · ≈65%'));
+assert(batteryBadgeHtml(3072,6).includes('≈6%'));
+assert(batteryBadgeHtml(3785,0).includes('≈0%'));
+assert(batteryBadgeHtml(3785,65).includes('charge-high'));
+for (const bad of [null, undefined, true, '65', -1, 101]) assert(batteryBadgeHtml(3785,bad).includes('≈37%'));
 for (const [mv, pct] of [[2500,0],[3200,0],[3700,20],[3850,50],
                          [4199,99],[4200,100],[4279,100],[5000,null]]) {
   assert.equal(batteryPercent(mv), pct);

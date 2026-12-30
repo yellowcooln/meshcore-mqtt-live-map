@@ -1,6 +1,7 @@
 # Versions
 
 ## v1.11.0 (12-29-2026)
+- Prefer optional `stats.battery_pct_est` alongside `stats.battery_mv` for node badges and popups. Voltage-only reports still use the single-cell curve. Thanks to @damalsEU for testing and reporting the discrepancy in #146.
 - Expanded the node size slider from 4–14 px to 2–28 px and linked live route widths, dash spacing and node outlines to it. The 8 px default appearance and saved preferences are unchanged.
 - Fixed a credential disclosure in production mode. The map no longer sends the operator’s `PROD_TOKEN` to browsers. Thanks to Ugur Celik for reporting it.
 - Added automatically renewed, 15-minute HttpOnly browser sessions for HTTP and WebSocket access using `itsdangerous` 2.2.0. Public maps remain public, optional Turnstile verification still applies, and installed clients can keep using their configured token.

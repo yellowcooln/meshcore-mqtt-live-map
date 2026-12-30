@@ -3665,8 +3665,9 @@ function batteryPercent(mv) {
   }
 }
 
-function batteryBadgeHtml(mv) {
-  const pct = batteryPercent(mv);
+function batteryBadgeHtml(mv, reported) {
+  const supplied = Number.isFinite(reported) && reported >= 0 && reported <= 100;
+  const pct = supplied ? Math.round(reported) : batteryPercent(mv);
   const volts = `${(mv / 1000).toFixed(3)} V`;
   if (pct === null) return `<span class="node-battery">${volts}</span>`;
   const level = pct < 20 ? 'critical' : pct < 50 ? 'low' : 'high';
@@ -3707,7 +3708,7 @@ function updateMarkerLabel(m, d) {
     if (m.getTooltip()) m.unbindTooltip();
     return;
   }
-  const label = [name ? escapeHtml(name) : '', battery ? batteryBadgeHtml(battery) : '']
+  const label = [name ? escapeHtml(name) : '', battery ? batteryBadgeHtml(battery, d.battery_pct_est) : '']
     .filter(Boolean).join(' ');
   if (m.getTooltip()) {
     m.setTooltipContent(label);
@@ -6326,7 +6327,7 @@ function makePopup(d) {
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
           ${deviceBattery(d)
-            ? `Battery: ${batteryBadgeHtml(d.battery_mv)}<br/>${batteryGraph(d.battery_history)}` : ``}
+            ? `Battery: ${batteryBadgeHtml(d.battery_mv, d.battery_pct_est)}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}
@@ -7586,6 +7587,7 @@ function handleRealtimeMessage(msg) {
       if (msg.last_seen_ts) d.last_seen_ts = msg.last_seen_ts;
       if (msg.battery_received_ts >= (d.battery_received_ts || 0)) {
         d.battery_mv = msg.battery_mv;
+        d.battery_pct_est = msg.battery_pct_est ?? null;
         d.battery_received_ts = msg.battery_received_ts;
         d.battery_history = msg.battery_history;
       }

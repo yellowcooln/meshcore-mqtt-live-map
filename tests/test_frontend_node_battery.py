@@ -95,6 +95,9 @@ def test_history_roundtrip(tmp_path, monkeypatch):
     app._record_mqtt_presence("meshcore/LAB/LAB/status",
                               b'{"stats":{"battery_mv":4100}}',
                               1700000000 + n * 300)
+  app._record_mqtt_presence("meshcore/LAB/LAB/status",
+                            b'{"stats":{"battery_mv":4100,"battery_pct_est":92}}',
+                            1700000000 + 59 * 300)
   saved = app._serialize_state()
   path.write_text(json.dumps(saved))
   state.battery_reports.clear()
@@ -103,3 +106,4 @@ def test_history_roundtrip(tmp_path, monkeypatch):
   assert len(fields["battery_history"]) == 48
   assert fields["battery_received_ts"] == 1700000000 + 59 * 300
   assert fields["battery_mv"] == 4100
+  assert fields["battery_pct_est"] == 92
