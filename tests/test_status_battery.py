@@ -78,6 +78,38 @@ def test_telemetry_only_is_bounded_and_not_presence(monkeypatch):
   assert app._battery_fields(key)['battery_mv'] == 3900
 
 
+def test_reported_uptime(monkeypatch, tmp_path):
+  monkeypatch.setattr(app, 'BATTERYINFO', False)
+  monkeypatch.setattr(state, 'uptime_reports', {})
+  monkeypatch.setattr(state, 'battery_reports', {})
+  key = 'FA' * 32
+  topic = f'meshcore/LAB/{key.lower()}/status'
+  monkeypatch.setattr(app, 'devices', {key: state.DeviceState(key, 1, 2, 3)})
+  monkeypatch.setattr(app, '_within_map_radius', lambda *_: True)
+  path = tmp_path / 'state.json'
+  monkeypatch.setattr(app, 'STATE_FILE', str(path))
+  record = app._record_mqtt_presence
+  raw = b'{"stats":{"uptime":3633,"battery_mv":3785,"battery_pct_est":65}}'
+  record(topic, raw, 10, retained=True)
+  assert not state.uptime_reports
+  for bad in (-1, True, '123', 1.5, None, 2**32):
+    record(topic, json.dumps({'stats': {'uptime': bad}}).encode(), 11)
+  assert not state.uptime_reports
+  event = record(topic, raw, 12)
+  assert event['uptime_secs'] == 3633 and 'battery_mv' not in event
+  assert key not in app.mqtt_status_seen and key not in app.mqtt_seen
+  assert app._device_payload(key, app.devices[key])['uptime_secs'] == 3633
+  path.write_text(json.dumps(app._serialize_state()))
+  state.uptime_reports.clear()
+  app._load_state()
+  assert app._mqtt_presence_payload(key)['uptime_secs'] == 3633
+  assert record(topic, b'{"stats":{"uptime_secs":0,"uptime":9}}', 13)['uptime_secs'] == 0
+  assert record(topic, b'{"status":"online","stats":{"uptime_secs":10}}', 14)['uptime_secs'] == 10
+  assert app.mqtt_status_seen[key] == 14
+  app._evict_device(key)
+  assert not state.uptime_reports
+
+
 def test_battery_popup():
   js = Path(__file__).parents[1] / "backend/static/app.js"
   code = js.read_text().split("function makePopup(d) {")[1].split("\n}")[0]
@@ -96,6 +128,10 @@ function makePopup(d) {
 }
 const d = {device_id:'ABC', lat:1, lon:2};
 assert(!makePopup(d).includes('Battery'));
+assert(!makePopup(d).includes('uptime'));
+for (const [uptime_secs, label] of [[0,'0s'],[42,'42s'],[61,'1m'],[3633,'1h 0m'],[573720,'6d 15h 22m']]) {
+  assert(makePopup({...d,uptime_secs}).includes(`Last reported uptime: ${label}<br/>`));
+}
 const html = makePopup({...d, battery_mv:4123, battery_received_ts:20});
 assert(html.includes('4.123 V'));
 assert(batteryGraph([[1, 4100], [301, 4050]]).includes('4.050–4.100 V'));

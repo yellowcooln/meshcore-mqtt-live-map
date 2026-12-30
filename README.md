@@ -25,6 +25,7 @@
 
 ## Features
 
+- Node popups show **Last reported uptime** from `stats.uptime_secs` or `stats.uptime` in seconds, independently of battery display. This is not a running clock.
 - Set `BATTERYINFO=TRUE` in `.env` and recreate the map container to show MQTT battery voltage, optional `stats.battery_pct_est` (0–100, with `stats.battery_mv`) or a single-cell voltage estimate, and a recent trend in node popups. Use **Battery** beside **Labels** for optional marker badges, or **Battery voltage → Only** in the legend to filter nodes. Defaults to `FALSE`.
 - Live node markers, explicit device roles, node search, and MQTT presence indicators.
 - Animated routes with 1-, 2-, and 3-byte hop prefixes, path filters, and packet details.

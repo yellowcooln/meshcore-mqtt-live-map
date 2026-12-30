@@ -3675,6 +3675,14 @@ function batteryBadgeHtml(mv, reported, detailed = false) {
   return `<span class="node-battery charge-${level}">${prefix}${pct}%</span>`;
 }
 
+function formatReportedUptime(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  return (days ? `${days}d ` : '') + (days || hours ? `${hours}h ` : '') + `${minutes}m`;
+}
+
 function batteryGraph(history) {
   if (!Array.isArray(history)) return '';
   const rows = history.slice(-48).filter(row => Array.isArray(row) &&
@@ -6327,6 +6335,8 @@ function makePopup(d) {
             title="Copy location"
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
+          ${Number.isInteger(d.uptime_secs) && d.uptime_secs >= 0
+            ? `Last reported uptime: ${formatReportedUptime(d.uptime_secs)}<br/>` : ``}
           ${deviceBattery(d)
             ? `Battery: ${batteryBadgeHtml(d.battery_mv, d.battery_pct_est, true)}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
@@ -7586,6 +7596,10 @@ function handleRealtimeMessage(msg) {
     const d = deviceData.get(id);
     if (d) {
       if (msg.last_seen_ts) d.last_seen_ts = msg.last_seen_ts;
+      if (msg.uptime_received_ts >= (d.uptime_received_ts || 0)) {
+        d.uptime_secs = msg.uptime_secs;
+        d.uptime_received_ts = msg.uptime_received_ts;
+      }
       if (msg.battery_received_ts >= (d.battery_received_ts || 0)) {
         d.battery_mv = msg.battery_mv;
         d.battery_pct_est = msg.battery_pct_est ?? null;

@@ -1,6 +1,7 @@
 # Versions
 
 ## v1.11.0 (12-29-2026)
+- Added last reported uptime to node popups from live MQTT status reports, independent of battery display (#146).
 - Shortened map battery badges to percentages where available; voltage and history remain in the popup.
 - Prefer optional `stats.battery_pct_est` alongside `stats.battery_mv` for node badges and popups. Voltage-only reports still use the single-cell curve. Thanks to @damalsEU for testing and reporting the discrepancy in #146.
 - Expanded the node size slider from 4–14 px to 2–28 px and linked live route widths, dash spacing and node outlines to it. The 8 px default appearance and saved preferences are unchanged.

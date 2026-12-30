@@ -1654,6 +1654,10 @@ def _serialize_state() -> Dict[str, Any]:
       k: asdict(v)
       for k, v in devices_snapshot.items()
     },
+    "uptime_reports": {
+      k: v for k, v in _stable_dict_copy(state.uptime_reports).items()
+      if k in devices_snapshot or k.lower() in devices_snapshot
+    },
     "battery_history": {
       k: v[2] for k, v in _stable_dict_copy(state.battery_reports).items()
       if BATTERYINFO and (k in devices_snapshot or k.lower() in devices_snapshot)
@@ -1762,9 +1766,21 @@ def _battery_fields(device_id: str) -> Dict[str, Any]:
           "battery_history": [row[:2] for row in report[2]]}
 
 
+def _valid_uptime(value):
+  return type(value) is int and 0 <= value <= 0xFFFFFFFF
+
+
+def _telemetry_fields(device_id):
+  fields = _battery_fields(device_id)
+  report = state.uptime_reports.get(_battery_key(device_id))
+  if report:
+    fields.update(uptime_secs=report[0], uptime_received_ts=report[1])
+  return fields
+
+
 def _device_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
   payload = asdict(state)
-  payload.update(_battery_fields(device_id))
+  payload.update(_telemetry_fields(device_id))
   last_seen = seen_devices.get(device_id)
   if last_seen:
     payload["last_seen_ts"] = last_seen
@@ -1879,7 +1895,7 @@ def _mqtt_presence_payload(
   now = now or time.time()
   return {
     "type": "device_seen",
-    **_battery_fields(device_id),
+    **_telemetry_fields(device_id),
     "device_id": device_id,
     "last_seen_ts": last_seen_ts,
     "mqtt_seen_ts": mqtt_seen.get(device_id),
@@ -1956,17 +1972,25 @@ def _record_mqtt_presence(
     return None
 
   key = _battery_key(device_id)
-  if BATTERYINFO and len(key) == 64 and re.fullmatch(r"[A-F0-9]+", key):
+  if len(key) == 64 and re.fullmatch(r"[A-F0-9]+", key):
     device_id = key.lower() if key.lower() in devices and key not in devices else key
   was_online = device_id in mqtt_seen
   first_battery = False
+  first_uptime = False
 
   if topic_kind == "status":
     obj = _parse_json_dict(payload_bytes)
     status_value = _extract_status_value(obj)
     telemetry = (obj or {}).get("stats")
-    if (BATTERYINFO and not retained and topic.count("/") == 3
-        and isinstance(telemetry, dict)):
+    live_stats = not retained and topic.count("/") == 3 and isinstance(telemetry, dict)
+    if live_stats:
+      seconds = telemetry.get("uptime_secs", telemetry.get("uptime"))
+      if (_valid_uptime(seconds) and len(key) <= 128
+          and (key in state.uptime_reports or len(state.uptime_reports) < 10000)):
+        first_uptime = key not in state.uptime_reports
+        state.uptime_reports[key] = (seconds, now)
+        state.state_dirty = True
+    if BATTERYINFO and live_stats:
       mv = telemetry.get("battery_mv")
       if (type(mv) is int and 0 < mv < 65535 and len(key) <= 128
           and (key in state.battery_reports or len(state.battery_reports) < BATTERY_LIMIT)):
@@ -1979,14 +2003,15 @@ def _record_mqtt_presence(
           mv, now, samples[-47:] + (_battery_sample(now, mv, telemetry.get("battery_pct_est")),)
         )
         state.state_dirty = True
-    # A standalone voltage report is not a heartbeat or an advert.
-    if (BATTERYINFO and not status_value and isinstance(telemetry, dict)
-        and telemetry and telemetry.keys() <= {"battery_mv", "battery_pct_est"}
+    # Collector reports are not observer heartbeats, even with battery display off.
+    if (not status_value and isinstance(telemetry, dict) and telemetry
+        and telemetry.keys() <= {"battery_mv", "battery_pct_est", "uptime_secs", "uptime"}
         and topic.count("/") == 3):
-      fields = _battery_fields(key)
+      fields = _telemetry_fields(key)
       return {"type": "battery", "device_id": device_id, **fields,
               "first_battery": first_battery,
-              "updated": not retained and fields.get("battery_received_ts") == now}
+              "updated": live_stats and now in (fields.get("battery_received_ts"),
+                                                 fields.get("uptime_received_ts"))}
     mqtt_status_seen[device_id] = now
     if status_value:
       mqtt_status_values[device_id] = status_value
@@ -2007,6 +2032,8 @@ def _record_mqtt_presence(
   event = _mqtt_presence_payload(
     device_id, seen_devices.get(device_id) if source else None, now=now
   )
+  if first_uptime:
+    event["first_uptime"] = True
   if first_battery:
     event["first_battery"] = True
   event["topic_kind"] = topic_kind
@@ -2025,6 +2052,7 @@ def _within_map_radius(lat: Any, lon: Any) -> bool:
 
 def _evict_device(device_id: str) -> bool:
   state.battery_reports.pop(_battery_key(device_id), None)
+  state.uptime_reports.pop(_battery_key(device_id), None)
   removed = False
   if device_id in devices:
     devices.pop(device_id, None)
@@ -2286,6 +2314,16 @@ def _load_state() -> None:
 
   devices.clear()
   devices.update(loaded_devices)
+  state.uptime_reports.clear()
+  reports = data.get("uptime_reports")
+  if isinstance(reports, dict):
+    for key, row in reports.items():
+      if len(state.uptime_reports) >= 10000:
+        break
+      if (len(key) <= 128 and (key in devices or key.lower() in devices)
+          and isinstance(row, list) and len(row) == 2 and _valid_uptime(row[0])
+          and type(row[1]) in (int, float) and 0 < row[1] <= time.time()):
+        state.uptime_reports[_battery_key(key)] = tuple(row)
   state.battery_reports.clear()
   histories = data.get("battery_history")
   if BATTERYINFO and isinstance(histories, dict):
@@ -2583,7 +2621,7 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
       return
     should_broadcast = False
     transition = mqtt_presence_event.get("presence_transition")
-    if mqtt_presence_event.get("first_battery") and device_id in devices:
+    if (mqtt_presence_event.get("first_battery") or mqtt_presence_event.get("first_uptime")) and device_id in devices:
       should_broadcast = True
     elif transition in ("online", "offline"):
       should_broadcast = True
@@ -2977,9 +3015,10 @@ async def broadcaster():
 
     if isinstance(event, dict) and event.get("type") == "battery":
       key = event["device_id"]
-      if key in devices and _battery_fields(key):
+      fields = _telemetry_fields(key)
+      if key in devices and fields:
         await _broadcast_payloads([{"type": "device_seen", "device_id": key,
-                                    **_battery_fields(key)}])
+                                    **fields}])
       continue
 
     if isinstance(event, dict) and event.get("type") == "device_seen":
@@ -3308,6 +3347,7 @@ async def reaper():
         for dev_id in stale:
           devices.pop(dev_id, None)
           state.battery_reports.pop(_battery_key(dev_id), None)
+          state.uptime_reports.pop(_battery_key(dev_id), None)
           trails.pop(dev_id, None)
           state.last_seen_in_path.pop(dev_id, None)
           state.state_dirty = True
@@ -3375,9 +3415,10 @@ async def reaper():
       PATH_TTL_SECONDS if PATH_TTL_SECONDS > 0 else 0,
     )
     prune_after = max(retention_window * 3, 900) if retention_window > 0 else 86400
-    for key, report in _stable_dict_copy(state.battery_reports).items():
-      if key not in devices and key.lower() not in devices and now - report[1] > prune_after:
-        state.battery_reports.pop(key, None)
+    for reports in (state.battery_reports, state.uptime_reports):
+      for key, report in _stable_dict_copy(reports).items():
+        if key not in devices and key.lower() not in devices and now - report[1] > prune_after:
+          reports.pop(key, None)
     for dev_id, last in _stable_dict_copy(seen_devices).items():
       if now - last > prune_after:
         seen_devices.pop(dev_id, None)

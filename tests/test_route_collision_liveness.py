@@ -24,7 +24,7 @@ def chain(monkeypatch):
   # Replace shared containers instead of clearing application or other tests' state.
   containers = ('devices', 'seen_devices', 'last_seen_in_path', 'neighbor_edges',
                 'node_hash_candidates', 'node_hash_to_device', 'peer_history_pairs',
-                'route_history_edges', 'battery_reports')
+                'route_history_edges', 'battery_reports', 'uptime_reports')
   for name in containers:
     value = {}
     monkeypatch.setattr(state, name, value)
