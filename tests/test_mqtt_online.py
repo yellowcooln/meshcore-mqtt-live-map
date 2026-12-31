@@ -55,6 +55,28 @@ def test_mqtt_status_topic_marks_device_online_without_coords(monkeypatch):
   assert "ABCD1111" in app.mqtt_seen
 
 
+def test_live_battery_after_retained_status(monkeypatch):
+  _clear_runtime_state()
+  monkeypatch.setattr(app, "BATTERYINFO", True)
+  monkeypatch.setattr(state, "battery_reports", {})
+  queue = _DummyQueue()
+  monkeypatch.setattr(app, "update_queue", queue)
+  key = "ABCD1111"
+  app.devices[key] = state.DeviceState(key, 1, 2, time.time())
+  msg = _DummyMsg("meshcore/LAB/ABCD1111/status",
+                  b'{"status":"online","stats":{"battery_mv":3920}}')
+  msg.retain = True
+  app._handle_mqtt_message(None, {"loop": _DummyLoop()}, msg)
+  assert not state.battery_reports
+  queue.events.clear()
+  msg.retain = False
+  app._handle_mqtt_message(None, {"loop": _DummyLoop()}, msg)
+  event = next(e for e in queue.events if e["type"] == "device_seen")
+  assert event["battery_mv"] == 3920
+  assert event["battery_received_ts"] == state.battery_reports[key][1]
+  _clear_runtime_state()
+
+
 def test_mqtt_packets_topic_does_not_mark_online(monkeypatch):
   _clear_runtime_state()
   monkeypatch.setattr(decoder, "MQTT_ONLINE_TOPIC_SUFFIXES", ("/status",))
@@ -125,8 +147,9 @@ def test_route_event_pads_low_range_two_byte_int_hashes(monkeypatch):
           "payloadType": 8,
           "routeType": 0,
           "messageHash": "deadbeef",
-          "pathHashes": [0xAB, 0x1234],
+          "path": [0xAB, 0x1234],
           "pathLength": 2,
+          "pathHashSize": 2,
         },
       },
     ),
@@ -156,8 +179,9 @@ def test_route_event_pads_low_range_three_byte_int_hashes(monkeypatch):
           "payloadType": 8,
           "routeType": 0,
           "messageHash": "feedface",
-          "pathHashes": [0xAB, 0x12ABCD],
-          "pathLength": 3,
+          "path": [0xAB, 0x12ABCD],
+          "pathLength": 2,
+          "pathHashSize": 3,
         },
       },
     ),

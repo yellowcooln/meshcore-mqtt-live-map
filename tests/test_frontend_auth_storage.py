@@ -8,6 +8,18 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_cookie_transport():
+  static = ROOT / "backend/static"
+  js = (static / "app.js").read_text()
+  assert "apiToken" not in js and "prodToken" not in js
+  assert "'/session/renew'" in js
+  sw = (static / "sw.js").read_text()
+  assert "[meshmapHomePath" not in sw
+  assert "networkFirst" not in sw
+
+
 STORAGE_CASES = [
   "available", "local-get", "session-get", "local-remove",
   "session-remove", "both-get", "both-remove", "writes-blocked",
@@ -22,7 +34,7 @@ const stores = {};
 const writes = [];
 const removals = [];
 const errors = [];
-const window = {location: {search: '', href: input.base + '/'}};
+const window = {location: {search: '?zoom=9&token=old', href: input.base + '/'}};
 for (const name of ['localStorage', 'sessionStorage']) {
   const short = name === 'localStorage' ? 'local' : 'session';
   const values = new Map([[key, 'legacy-copy'], ['unrelated-setting', 'keep']]);
@@ -141,14 +153,11 @@ vm.runInContext(input.source, context);
   assert.deepEqual(JSON.parse(requests[0].body),
     {token: 'synthetic-widget-token'});
   if (input.verified) {
-    assert.equal(cookies.length, 1, 'existing cookie behavior is preserved');
-    assert(cookie.startsWith('meshmap_auth=synthetic-issued-bearer;'));
-    assert(cookie.includes('path=' + (input.base ? input.base + '/' : '/')));
-    assert(cookie.endsWith('SameSite=Lax'));
+    assert.equal(cookies.length, 0, 'only the server sets HttpOnly proof');
     const redirects = timers.filter(item => item.delay === 1500);
     assert.equal(redirects.length, 1, 'verification must still redirect');
     redirects[0].callback();
-    assert.equal(window.location.href, input.base + '/map');
+    assert.equal(window.location.href, input.base + '/map?zoom=9');
     assert.equal(resets, 0);
     assert.deepEqual(errors, []);
   } else {

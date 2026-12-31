@@ -1121,7 +1121,10 @@ async function decodeHex(hex, channelSecrets) {
   const decoded = await MeshCorePacketDecoder.decodeWithVerification(hex, keyStore ? { keyStore } : undefined);
   const advert = pickAdvertPayload(decoded);
   const isAdvert = decoded?.payloadType === 4 || advert !== null;
-  if (decoded?.isValid !== true || (isAdvert &&
+  // A valid envelope can still carry a truncated inner packet.
+  const invalidPayload = [3, 6, 8, 9, 10].includes(decoded?.payloadType) &&
+    decoded?.payload?.decoded?.isValid !== true;
+  if (decoded?.isValid !== true || invalidPayload || (isAdvert &&
       (advert?.isValid !== true || advert?.signatureValid !== true))) {
     // Fixed, bounded diagnostics only: decoder errors may contain raw input.
     return {
@@ -1167,6 +1170,7 @@ async function decodeHex(hex, channelSecrets) {
     snrValues,
     path,
     pathLength,
+    pathHashSize: decoded.payloadType === 9 ? payloadDecoded?.pathHashSize : decoded.pathHashSize,
   };
   return out;
 }
@@ -1456,22 +1460,49 @@ def _find_packet_blob(
   return (None, None, None)
 
 
-def _find_rf_packet_blob(obj: Any) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def _short_rf_hex(value: Any) -> bool:
+  # Short frames are ambiguous outside explicit packet fields. Keep the
+  # general blob heuristic strict and require a supported payload decoder.
+  if not isinstance(value, str):
+    return False
+  text = value.strip()
+  return (10 <= len(text) < 20 and len(text) % 2 == 0
+          and bool(re.fullmatch(r"[0-9a-fA-F]+", text))
+          and ((int(text[:2], 16) >> 2) & 15) in (3, 6, 8, 10))
+
+
+def _find_rf_packet_blob(obj: Any, *, short_frames=False) -> Tuple[Optional[str], Optional[str], Optional[str]]:
   """Find explicit RF fields without treating observer public keys as packets."""
   if isinstance(obj, dict):
     for key, value in obj.items():
       if key in LIKELY_PACKET_KEYS:
+        if short_frames and key not in ("data", "payload"):
+          if _short_rf_hex(value):
+            return value.strip(), f"root.{key}", "hex"
+          if (isinstance(value, list) and 5 <= len(value) < 10
+              and all(type(n) is int and 0 <= n <= 255 for n in value)):
+            candidate = bytes(value).hex()
+            if _short_rf_hex(candidate):
+              return candidate, f"root.{key}", "list[int]"
+          if (isinstance(value, str) and key not in ("hex", "packet_hex")
+              and len(value) in (8, 12) and any(c in value for c in "+/=")):
+            try:
+              candidate = base64.b64decode(value, validate=True).hex()
+            except ValueError:
+              candidate = None
+            if _short_rf_hex(candidate):
+              return candidate, f"root.{key}", "base64"
         found = _find_packet_blob(value, f"root.{key}")
         if found[0]:
           return found
     for value in obj.values():
       if isinstance(value, (dict, list)):
-        found = _find_rf_packet_blob(value)
+        found = _find_rf_packet_blob(value, short_frames=short_frames)
         if found[0]:
           return found
   elif isinstance(obj, list):
     for value in obj:
-      found = _find_rf_packet_blob(value)
+      found = _find_rf_packet_blob(value, short_frames=short_frames)
       if found[0]:
         return found
   return (None, None, None)
@@ -1540,7 +1571,7 @@ def _try_parse_payload(
       debug["parse_error"] = str(exc)
 
   if obj is not None:
-    packet_hex, packet_where, packet_hint = _find_rf_packet_blob(obj)
+    packet_hex, packet_where, packet_hint = _find_rf_packet_blob(obj, short_frames=topic.endswith("/packets"))
     packet_decoded = None
     if packet_hex:
       packet_decoded = _decode_meshcore_hex(packet_hex)
@@ -1689,7 +1720,7 @@ def _try_parse_payload(
         debug,
       )
 
-    if _looks_like_hex(text):
+    if _looks_like_hex(text) or (topic.endswith("/packets") and _short_rf_hex(text)):
       debug["found_path"] = "payload"
       debug["found_hint"] = "hex"
       lat, lon, decoded_pubkey, name, meta = _decode_meshcore_hex(text.strip())
@@ -1744,7 +1775,8 @@ def _try_parse_payload(
       )
       return (None, debug)
 
-  if _is_probably_binary(payload_bytes) and len(payload_bytes) >= 10:
+  if _is_probably_binary(payload_bytes) and (
+      len(payload_bytes) >= 10 or (topic.endswith("/packets") and _short_rf_hex(payload_bytes.hex()))):
     debug["found_path"] = "payload_bytes"
     debug["found_hint"] = "raw_bytes"
     lat, lon, decoded_pubkey, name, meta = _decode_meshcore_hex(

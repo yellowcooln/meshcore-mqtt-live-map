@@ -1,7 +1,7 @@
 # Architecture Guide
 
 This document explains how the Mesh Live Map codebase is organized and how the components interact.
-Current version: `1.10.5` (see `VERSIONS.md`).
+Current version: `1.11.0` (see `VERSIONS.md`).
 
 ## High-Level Overview
 
@@ -20,6 +20,7 @@ Current version: `1.10.5` (see `VERSIONS.md`).
 
 **Data flow:**
 1. MQTT broker publishes MeshCore packets
+   - With `BATTERYINFO=TRUE`, up to 48 five-minute samples per mapped node persist in state. Live `/status` reports associate integer `stats.battery_mv` with the topic node and server receipt time. Retained replays do not update this in-memory pair. Snapshots and presence events share it; the node API also exposes volts. The first reading for a mapped node bypasses presence throttling.
 2. Backend subscribes, decodes packets, extracts coordinates
 3. Backend broadcasts updates via WebSocket to connected clients
 4. Frontend renders nodes, routes, and heatmaps on a Leaflet map
@@ -285,7 +286,7 @@ CSS organized by component:
 HTML shell with `{{PLACEHOLDER}}` syntax for server-side injection:
 - `{{SITE_TITLE}}`, `{{SITE_DESCRIPTION}}` - Metadata
 - `{{MAP_START_LAT}}`, `{{MAP_START_LON}}` - Initial view
-- `{{PROD_MODE}}`, `{{PROD_TOKEN}}` - Auth settings
+- `{{PROD_MODE}}` - browser session scheduling; no operator credential
 - `{{TURNSTILE_ENABLED}}`, `{{TURNSTILE_SITE_KEY}}` - Turnstile settings
   (Turnstile is only active when `PROD_MODE=true`)
 
@@ -352,21 +353,27 @@ WebSocket broadcast to all clients
 
 ## API Endpoints
 
+In production `/` and `/map` issue a signed, host/path-bound HttpOnly cookie.
+`browser_session.py` uses an independent per-process key and 900-second TTL.
+POST `/session/renew` requires a valid cookie and same origin. Verification
+is checked at issuance, on access and during established browser sockets.
+Machine credentials do not depend on Turnstile. See [deployment](docs.md#production-token).
+
 | Endpoint | Auth | Purpose |
 |----------|------|---------|
 | `GET /` | No | HTML page with injected config |
-| `GET /snapshot` | Token | Full state dump |
+| `GET /snapshot` | Session or token | Full state dump |
 | `GET /stats` | No | Message counters |
-| `GET /api/nodes` | Token | Node list (flat or nested) |
+| `GET /api/nodes` | Session or token | Node list (flat or nested) |
 | `GET /beacon/node/{public_key}` | Map browser session | Exact-key Beacon lookup and redirect to its node UUID |
-| `GET /peers/{id}` | Token | Inbound/outbound neighbors |
+| `GET /peers/{id}` | Session or token | Inbound/outbound neighbors |
 | `GET /preview.png` | Map verification for nodes | Social preview image (map tiles + device dots) |
 | `GET /los` | No | Line of sight calculation |
-| `GET /weather/radar/country-bounds` | Token | Resolve country bounds for radar clipping |
-| `GET /coverage` | Token | Coverage data proxy |
+| `GET /weather/radar/country-bounds` | Session or token | Resolve country bounds for radar clipping |
+| `GET /coverage` | No | Coverage data proxy |
 | `GET /debug/last` | Dev only | Recent MQTT messages |
 | `GET /debug/status` | Dev only | Status messages |
-| `WS /ws` | Token or Turnstile auth | Real-time updates |
+| `WS /ws` | Session + Origin or token | Real-time updates |
 
 `/` and `/map` prefer generated node and coordinate images, then the
 operator’s `SITE_OG_IMAGE` banner, then `SITE_ICON`. The verification page
@@ -501,4 +508,4 @@ npx eslint backend/static/app.js
 ```
 
 Versioning:
-- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.10.5`).
+- See `VERSIONS.md` for the changelog; `VERSION.txt` mirrors the latest entry (`1.11.0`).

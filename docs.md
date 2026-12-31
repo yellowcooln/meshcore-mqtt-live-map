@@ -186,6 +186,8 @@ cache-first/offline-capable after the new worker takes control.
 - `CORESCOPE_URL` adds CoreScope links in Route Details. Set it to a CoreScope site root such as `https://analyzer.newenglandme.sh`; route hashes use `#/packets/<hash>` when no packet analyzer URL is set, and hop names link to `#/nodes/<pubkey>`.
 - `BEACON_URL` optionally selects Beacon in the same Route Details locations, taking precedence over CoreScope while preserving the explicit legacy packet-link override. Packets open `?tab=Packets&hash=<hash>&analyze=1`; hop names resolve a full public key before opening `?tab=Nodes&node=<uuid>`. See [setup](./howto.md#beacon-and-corescope-links).
 - `BEACON_API_URL` is an optional server-only API base, defaulting to the public Beacon base path plus `/api/v1`. It supports operator-controlled origins behind public edge challenges without exposing the private address to visitors or forwarding map credentials.
+- Node popups show **Last reported uptime** from live `meshcore/<region>/<public_key>/status` messages like `{"stats":{"uptime_secs":3633}}`. The collector alias `stats.uptime` is accepted if `uptime_secs` is absent. Send integer seconds (0–4294967295); zero and lower values after reboot are valid. No configuration or polling is required. The last value persists for mapped devices across normal saves and restarts, without counting forward. Retained messages are ignored for uptime. Standalone uptime and battery reports do not mark the node MQTT online.
+- `BATTERYINFO=TRUE` enables battery collection and display (default `FALSE`, case-insensitive). Set it in `.env` and run `docker compose up -d --force-recreate meshmap`. Only live `/status` messages with integer `stats.battery_mv` are used. Receipt time is not measurement time. The Battery voltage → Only filter in the legend intersects with role and MQTT filters and resets on refresh. Battery-only reports never mark nodes online. Storage is limited to 10,000 identities. The Battery switch beside Labels is saved per browser and starts off; it only controls badges. Popups graph the last 48 occupied five-minute intervals once two exist. Samples survive normal saves and restarts for mapped nodes. Removing a node or saving state while disabled clears its stored readings. No radios are polled. Map badges show `65%` for publisher estimates, `≈65%` for local estimates, or voltage alone if neither is available. Popups retain voltage and mark both estimates with `≈`. Badges and popups prefer an optional publisher estimate in the same report, e.g. `{"stats":{"battery_mv":3785,"battery_pct_est":65}}`. This extension accepts JSON numbers from 0 to 100 inclusive, displayed rounded to whole percent. Missing or invalid estimates clear the override for the new voltage. Otherwise, the map estimates charge from a single 4.2 V Li-ion/LiPo resting-voltage curve (3.20 V empty, 3.70 V 20%, 3.85 V 50%, 4.20 V full). Red is below 20%, amber below 50%, otherwise green. Outside 2.50–4.35 V only voltage is shown unless the publisher supplies a valid estimate. Load, charging, calibration and different chemistries can make the estimate inaccurate. Colors do not reflect age.
 - `QR_CODE_BUTTON_ENABLED` shows a `Generate QR Code` button in node popups; it opens a theme-aware MeshCore-compatible contact QR modal and defaults to `false`.
 - `PEERS_DEFAULT_LIMIT` controls the default number of peers returned by `/peers/{device_id}` when no `?limit=` is passed; default `8`.
 - `PEERS_DEFAULT_OPEN` controls whether the Peers tool starts active on page load; default `false`.
@@ -230,9 +232,7 @@ cache-first/offline-capable after the new worker takes control.
   `TURNSTILE_ENABLED`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`,
   `TURNSTILE_API_URL`, and `TURNSTILE_TOKEN_TTL_SECONDS`.
 - `PROD_MODE`/`PROD_TOKEN` must be passed into the container (compose now forwards them).
-- Turnstile auth is used for the map page + WebSocket session flow
-  (`meshmap_auth` cookie or `?auth=` on `/ws`), while protected API routes still
-  require `PROD_TOKEN`.
+- See [Production Token](#production-token) for public browser sessions and machine access.
 - Discord/social embeds can be preserved under Turnstile with
   `TURNSTILE_BOT_BYPASS` and `TURNSTILE_BOT_ALLOWLIST`.
 
@@ -269,7 +269,7 @@ cache-first/offline-capable after the new worker takes control.
 - `CARTO_BASEMAP_KEY` is optional and is used only for CARTO satellite labels and server-generated dark social preview tiles. Without it, satellite imagery remains available without labels and dark previews fall back to OpenStreetMap.
 - Units toggle (km/mi) is site-wide; default from `DISTANCE_UNITS` and stored in localStorage.
 - Heat toggle defaults from `HEAT_DEFAULT_ON` on first load before any browser-local override exists.
-- Node size slider defaults from `NODE_MARKER_RADIUS` and persists in localStorage.
+- Node size slider (2–28 px radius) scales live route widths, dash spacing and node outlines up to a 16 px radius, then caps those strokes. The radius defaults from `NODE_MARKER_RADIUS` and persists in localStorage.
 - History link size slider defaults from `HISTORY_LINK_SCALE` and persists in localStorage.
 - Node search (name or key) and a labels toggle (persisted to localStorage).
 - The MQTT legend row has an `Only` button for a temporary MQTT-online-only view; it hides non-MQTT markers, trails, routes, hop markers, route details, and peer lines without persisting to localStorage or share links.
@@ -415,8 +415,7 @@ If routes aren’t visible:
 - Units toggle defaults from `DISTANCE_UNITS` and persists in localStorage.
 - Mobile LOS selection supports long-press on nodes.
 - History tool visibility no longer persists (always off unless `history=on` in the URL).
-- WebSocket auth accepts `?auth=<turnstile_token>` for Turnstile-gated sessions.
-- Protected API routes keep requiring `PROD_TOKEN` even when Turnstile auth is active.
+- Browser HTTP and WebSocket access use the same expiring session.
 - `/api/nodes` now defaults to flat `data` arrays with a top-level `nodes` alias for client compatibility.
 - `/api/nodes` now applies `updated_since` automatically (use `mode=full` to force full snapshots).
 - Route IDs are observer-aware (`message_hash:receiver_id`) so multi-observer receptions do not overwrite each other.
@@ -446,8 +445,8 @@ Storage + server:
 - `STATE_SAVE_INTERVAL` (seconds between state saves)
 - `WEBSOCKET_SEND_TIMEOUT_SECONDS` (per-client WebSocket send timeout; default `10`, allowing time for JWT authentication swaps)
 - `WEB_PORT` (host port for the web UI)
-- `PROD_MODE` (true to require a token for API + WS)
-- `PROD_TOKEN` (required token; send via `?token=` or `Authorization: Bearer`)
+- `PROD_MODE` (enforce browser sessions or integration credentials on gated endpoints)
+- `PROD_TOKEN` (required in production; operator and installed clients only)
 
 Backups:
 - when enabled, the server writes timestamped `meshmap-backup-YYYY-MM-DDTHH-MM-SS.tar.gz` archives to `BACKUP_DIR`
@@ -537,7 +536,9 @@ Device + route tuning:
 - `TRAIL_MAX_SEGMENT_KM` (max drawn distance between consecutive trail points; default `10`, `0` disables splitting)
 - `ROUTE_TTL_SECONDS`
 - `ROUTE_PATH_MAX_LEN` (skip oversized path-hash lists)
-- `ROUTE_PAYLOAD_TYPES` (packet types used for live routes)
+- `ROUTE_PAYLOAD_TYPES` defaults to `8,9,2,5,4,6,10` (Path, Trace, direct message, group message, advert, GroupData, Multipart). Existing explicit lists remain authoritative. Add `6,10` to both live and history lists to opt in on an existing deployment, then recreate the container.
+- GroupData and Multipart share the blue message style and have distinct route details. Multipart shows packet routes, not reassembled content. Repeated receptions of the same message at one observer update one live line.
+- Flood and transport-flood packets use the recorded header path, including for encrypted Path packets. Direct routing instructions are not completed hops. Trace uses the trace payload. Hop count and bytes per hop are independent. Short hex frames are recognized on `/packets` in explicit RF fields such as `raw` and `packet_hex`, or as bare hex, not by scanning arbitrary text. The decoder validates the packet and supported inner structures before routing.
 - `ROUTE_MAX_HOP_DISTANCE` (km; prunes unrealistic hops)
 - `ROUTE_INFRA_ONLY` (true = only repeaters/rooms in route lines)
 - `ROUTE_NEIGHBOR_DEBUG` (logs collided-neighbor route selections; default `false` to avoid high-volume log noise)
@@ -553,7 +554,7 @@ History overlay:
 - `ROUTE_HISTORY_MAX_SEGMENTS`
 - `ROUTE_HISTORY_COMPACT_INTERVAL`
 - `ROUTE_HISTORY_FILE`
-- `ROUTE_HISTORY_PAYLOAD_TYPES`
+- `ROUTE_HISTORY_PAYLOAD_TYPES` defaults to the live list when unset.
 - `ROUTE_HISTORY_ALLOWED_MODES` (comma-separated route modes; default `path`)
 - `HISTORY_BYTE_FILTER_DEFAULT` (default History Path bytes checkbox state; `all`, `1b`, `2b`, `3b`, or comma combos)
 - `HISTORY_LINK_SCALE` (default history line weight multiplier)
@@ -609,10 +610,28 @@ PROD_TOKEN=<random-string>
 
 Turnstile protection is also gated by `PROD_MODE=true`. If `PROD_MODE=false`,
 Turnstile stays off even when `TURNSTILE_ENABLED=true`.
-When Turnstile is enabled, browser sessions can authenticate the map + WebSocket
-with a Turnstile auth token (`meshmap_auth` cookie or `?auth=` on `/ws`), but
-protected API routes (`/snapshot`, `/api/nodes`, `/peers/{id}`) still require
-`PROD_TOKEN`.
+The map remains public. Visiting `/` or `/map` automatically grants a signed
+15-minute `meshmap_session` cookie after any required verification. This
+separates integration credentials from visitors; it does not prevent collection
+of public data. The HttpOnly, SameSite=Lax cookie is scoped to `APP_BASE_PATH`.
+The client renews it with a same-origin POST to `/session/renew` before expiry.
+An expired browser returns through normal map entry. Turnstile proof alone
+is not a map session; expiry or revocation requires a new challenge. Browser
+sockets must send the exact Origin and reconnect with a fresh snapshot when
+their original session expires. Keep the default single worker: the signing
+key and challenge state are process-local and restart invalidates them.
+
+Use a dedicated HTTPS hostname. Preserve the public Host (including any
+nondefault port), Origin and WebSocket upgrades. Do not cache HTML, API or
+session responses at the proxy. Public DNS names default to Secure cookies.
+For direct development HTTP use localhost or a private IP; when terminating
+TLS for those names, pass the scheme via Uvicorn's trusted proxy configuration
+(`FORWARDED_ALLOW_IPS` restricted to the actual ingress). Never trust arbitrary
+forwarded headers. Keep the origin inaccessible to untrusted direct clients.
+
+After all instances and cached clients have upgraded, **rotate any previously
+exposed token** and update installed integrations together. Clear old edge
+caches and reload long-lived tabs. A rollback can expose the token again.
 Ensure `PROD_MODE`/`PROD_TOKEN` are set in `.env` (docker-compose passes them through).
 
 Generate a token:
@@ -620,16 +639,17 @@ Generate a token:
 openssl rand -hex 32
 ```
 
-Use it:
-- HTTP: `http://host:8080/snapshot?token=YOUR_TOKEN`
-- WS: `ws://host:8080/ws?token=YOUR_TOKEN`
-- Or send `Authorization: Bearer YOUR_TOKEN`
+For HTTP and WebSocket integrations prefer the `Authorization` header with
+scheme `Bearer` and the configured token over HTTPS/WSS. Legacy `X-Token`,
+`X-Access-Token`, `token` and `access_token` query forms remain supported.
+Avoid URLs containing credentials: logs and history may retain them. Invalid
+explicit credentials are rejected even if a valid browser cookie is present.
 
 
 ## API
 The backend exposes a nodes API for external tools (e.g. MeshBuddy):
 
-- `GET /api/nodes?token=YOUR_TOKEN`
+- `GET /api/nodes`
   - Default response: `{"data":[...], "nodes":[...]}`
   - Optional: `format=nested` returns `{"data":{"nodes":[...]}}`
   - `updated_since` applies delta filtering automatically
@@ -637,10 +657,10 @@ The backend exposes a nodes API for external tools (e.g. MeshBuddy):
 
 Example:
 ```
-https://your-host/api/nodes?token=YOUR_TOKEN
-https://your-host/api/nodes?token=YOUR_TOKEN&updated_since=2025-01-01T12:00:00Z
-https://your-host/api/nodes?token=YOUR_TOKEN&format=nested
-https://your-host/api/nodes?token=YOUR_TOKEN&mode=full
+https://your-host/api/nodes
+https://your-host/api/nodes?updated_since=2025-01-01T12:00:00Z
+https://your-host/api/nodes?format=nested
+https://your-host/api/nodes?mode=full
 ```
 
 Each node includes:
@@ -653,7 +673,7 @@ Beacon browser navigation (not a data API):
 - The endpoint is prefixed by `APP_BASE_PATH` like other map routes. Successful redirects are `Cache-Control: no-store`; the API origin and map credentials are not sent to the redirect target.
 
 Peer summary:
-- `GET /peers/{device_id}?token=YOUR_TOKEN`
+- `GET /peers/{device_id}`
   - Returns incoming/outgoing neighbors with counts/percentages from route history and `distance_m` when both endpoints have coordinates.
 
 Boundary mode:

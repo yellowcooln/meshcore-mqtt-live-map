@@ -1,5 +1,35 @@
 # Versions
 
+## v1.11.0 (12-30-2026)
+
+### Security and upgrade instructions
+
+- Fixed a production credential disclosure reported by Ugur Celik. The map no longer sends the operator’s `PROD_TOKEN` to browsers. **After upgrading all instances, purge cached map HTML at your reverse proxy or CDN, rotate any previously exposed `PROD_TOKEN`, and update installed integrations with the new value.**
+- Public maps remain public. Browsers now use automatically renewed 15-minute HttpOnly sessions for HTTP and WebSocket access (`itsdangerous` 2.2.0). Optional Turnstile verification and installed client token access remain supported. The service worker retires old caches and avoids storing session pages.
+
+### Node telemetry
+
+- Added **Last reported uptime** to node popups from live MQTT `stats.uptime_secs` or `stats.uptime` in seconds. Uptime works independently of battery display and does not count forward between reports.
+- Set `BATTERYINFO=TRUE` to enable voltage readings, compact color-coded percentage badges, a battery-only filter and persistent voltage graphs. Battery collection is off by default. Popups show voltage and up to 48 occupied five-minute intervals of history.
+- Send `stats.battery_mv` with an optional `stats.battery_pct_est` (0–100). Badges show the supplied percentage, a local single-cell estimate marked `≈` when available, or voltage alone. The map does not poll radios. Standalone telemetry does not mark nodes MQTT online, and retained messages do not refresh readings.
+- Thanks to [@damalsEU](https://github.com/damalsEU) for the [#146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146), including the battery toggle, label styling and tests, and for testing the changes on a live mesh.
+
+### Map and community
+
+- Expanded the node size slider from 4–14 px to 2–28 px. Route widths, dash spacing and node outlines scale with node size. Dash animation keeps a consistent cadence at all sizes. The 8 px default appearance and saved preferences are unchanged.
+- Fixed Path route reconstruction using recorded flood headers, not encrypted payload bytes or direct forwarding instructions. Preserved leading zeros in multi-byte hop prefixes and added support for short packet frames.
+- Added distinct Path, Trace, GroupData and Multipart labels. Existing deployments with explicit `ROUTE_PAYLOAD_TYPES` or `ROUTE_HISTORY_PAYLOAD_TYPES` lists should append `6,10` to include GroupData and Multipart.
+- Fixed a Leaflet rendering error by waiting for the final radar tile callback to finish before removing the preload layer.
+- Added [Virginia Mesh](https://meshmap.rcreasey.com/) to the US community map directory.
+
+### Dependencies
+
+- Updated `@michaelhart/meshcore-decoder` 0.3.0 → 0.4.0 ([#148](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/148)) and verified signed adverts with the new decoder.
+- Updated MapLibre GL 6.22.0 → 6.23.1 ([#150](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/150)), refreshed the stylesheet integrity hash and retired stale renderer caches.
+- Updated `qrcode` 8.3 → 8.3.1 ([#149](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/149)) for mask and image fixes and FastAPI 0.168.1 → 0.170.1 (including [#151](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/151)) for router cache handling.
+- Updated test-only `httpx2` 2.18.1 → 2.18.4 (including [#147](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/147)) for compressed response streaming and connection cleanup fixes.
+- Refreshed compatible MapLibre dependencies: `@maplibre/geojson-vt` 7.1.1, `earcut` 3.3.0 and `zustand` 5.1.1.
+
 ## v1.10.5 (12-09-2026)
 - Added optional Beacon packet and node links in Route Details, including exact full-public-key node resolution and a separate server-only API origin for protected deployments. Existing CoreScope and legacy packet-analyzer configurations remain supported.
 - Shortened popup Copy repeater/node links to the map path plus `node=<full-public-key>`, without copying view settings or authentication parameters. Share still captures the full view, existing long links remain valid, and linked nodes can reveal their hidden role for the visit without changing saved role filters.

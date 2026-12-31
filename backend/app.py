@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Set, List, Tuple
 
+import browser_session as browser
 import httpx
 import paho.mqtt.client as mqtt
 import qrcode
@@ -181,6 +182,7 @@ from config import (
   CORESCOPE_URL,
   BEACON_URL,
   BEACON_API_URL,
+  BATTERYINFO,
   QR_CODE_BUTTON_ENABLED,
   GIT_CHECK_ENABLED,
   GIT_CHECK_FETCH,
@@ -500,19 +502,19 @@ git_update_info = {
 mqtt_presence_last_summary: Dict[str, int] = {}
 
 
-def _normalize_route_hashes_for_path_length(
+def _normalize_route_hashes_for_width(
   path_hashes: Any,
-  path_length: Any,
+  path_hash_size: Any,
 ) -> Optional[List[Any]]:
   if not isinstance(path_hashes, list) or not path_hashes:
     return None
   try:
-    path_length_int = int(path_length) if path_length is not None else None
+    hash_width = int(path_hash_size) if path_hash_size is not None else None
   except (TypeError, ValueError):
-    path_length_int = None
-  if path_length_int not in (2, 3):
+    hash_width = None
+  if hash_width not in (2, 3):
     return list(path_hashes)
-  width = path_length_int * 2
+  width = hash_width * 2
   normalized: List[Any] = []
   changed = False
   for item in path_hashes:
@@ -1652,6 +1654,14 @@ def _serialize_state() -> Dict[str, Any]:
       k: asdict(v)
       for k, v in devices_snapshot.items()
     },
+    "uptime_reports": {
+      k: v for k, v in _stable_dict_copy(state.uptime_reports).items()
+      if k in devices_snapshot or k.lower() in devices_snapshot
+    },
+    "battery_history": {
+      k: v[2] for k, v in _stable_dict_copy(state.battery_reports).items()
+      if BATTERYINFO and (k in devices_snapshot or k.lower() in devices_snapshot)
+    },
     "trails": copy.deepcopy(_stable_dict_copy(trails)),
     "seen_devices": _stable_dict_copy(seen_devices),
     "device_names": _stable_dict_copy(device_names),
@@ -1734,8 +1744,43 @@ async def _git_check_loop() -> None:
     _check_git_updates()
 
 
+BATTERY_LIMIT = 10000
+
+
+def _battery_sample(ts, mv, pct=None):
+  if type(pct) in (int, float) and 0 <= pct <= 100:
+    return (ts, mv, pct)
+  return (ts, mv)
+
+
+def _battery_key(key: str) -> str:
+  return key.upper() if re.fullmatch(r"[0-9a-fA-F]{64}", key) else key
+
+
+def _battery_fields(device_id: str) -> Dict[str, Any]:
+  report = state.battery_reports.get(_battery_key(device_id))
+  if not BATTERYINFO or not report:
+    return {}
+  return {"battery_mv": report[0], "battery_received_ts": report[1],
+          "battery_pct_est": report[2][-1][2] if len(report[2][-1]) == 3 else None,
+          "battery_history": [row[:2] for row in report[2]]}
+
+
+def _valid_uptime(value):
+  return type(value) is int and 0 <= value <= 0xFFFFFFFF
+
+
+def _telemetry_fields(device_id):
+  fields = _battery_fields(device_id)
+  report = state.uptime_reports.get(_battery_key(device_id))
+  if report:
+    fields.update(uptime_secs=report[0], uptime_received_ts=report[1])
+  return fields
+
+
 def _device_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
   payload = asdict(state)
+  payload.update(_telemetry_fields(device_id))
   last_seen = seen_devices.get(device_id)
   if last_seen:
     payload["last_seen_ts"] = last_seen
@@ -1850,6 +1895,7 @@ def _mqtt_presence_payload(
   now = now or time.time()
   return {
     "type": "device_seen",
+    **_telemetry_fields(device_id),
     "device_id": device_id,
     "last_seen_ts": last_seen_ts,
     "mqtt_seen_ts": mqtt_seen.get(device_id),
@@ -1919,17 +1965,54 @@ def _mqtt_presence_summary(now: Optional[float] = None) -> Dict[str, int]:
 
 
 def _record_mqtt_presence(
-  topic: str, payload_bytes: bytes, now: float
+  topic: str, payload_bytes: bytes, now: float, *, retained: bool = False
 ) -> Optional[Dict[str, Any]]:
   _, device_id, topic_kind = _parse_meshcore_topic(topic)
   if not device_id or topic_kind not in ("status", "internal", "packets"):
     return None
 
+  key = _battery_key(device_id)
+  if len(key) == 64 and re.fullmatch(r"[A-F0-9]+", key):
+    device_id = key.lower() if key.lower() in devices and key not in devices else key
   was_online = device_id in mqtt_seen
+  first_battery = False
+  first_uptime = False
 
   if topic_kind == "status":
+    obj = _parse_json_dict(payload_bytes)
+    status_value = _extract_status_value(obj)
+    telemetry = (obj or {}).get("stats")
+    live_stats = not retained and topic.count("/") == 3 and isinstance(telemetry, dict)
+    if live_stats:
+      seconds = telemetry.get("uptime_secs", telemetry.get("uptime"))
+      if (_valid_uptime(seconds) and len(key) <= 128
+          and (key in state.uptime_reports or len(state.uptime_reports) < 10000)):
+        first_uptime = key not in state.uptime_reports
+        state.uptime_reports[key] = (seconds, now)
+        state.state_dirty = True
+    if BATTERYINFO and live_stats:
+      mv = telemetry.get("battery_mv")
+      if (type(mv) is int and 0 < mv < 65535 and len(key) <= 128
+          and (key in state.battery_reports or len(state.battery_reports) < BATTERY_LIMIT)):
+        first_battery = key not in state.battery_reports
+        previous = state.battery_reports.get(key)
+        samples = previous[2] if previous else ()
+        if samples and samples[-1][0] // 300 == now // 300:
+          samples = samples[:-1]
+        state.battery_reports[key] = (
+          mv, now, samples[-47:] + (_battery_sample(now, mv, telemetry.get("battery_pct_est")),)
+        )
+        state.state_dirty = True
+    # Collector reports are not observer heartbeats, even with battery display off.
+    if (not status_value and isinstance(telemetry, dict) and telemetry
+        and telemetry.keys() <= {"battery_mv", "battery_pct_est", "uptime_secs", "uptime"}
+        and topic.count("/") == 3):
+      fields = _telemetry_fields(key)
+      return {"type": "battery", "device_id": device_id, **fields,
+              "first_battery": first_battery,
+              "updated": live_stats and now in (fields.get("battery_received_ts"),
+                                                 fields.get("uptime_received_ts"))}
     mqtt_status_seen[device_id] = now
-    status_value = _extract_status_value(_parse_json_dict(payload_bytes))
     if status_value:
       mqtt_status_values[device_id] = status_value
   elif topic_kind == "internal":
@@ -1949,6 +2032,10 @@ def _record_mqtt_presence(
   event = _mqtt_presence_payload(
     device_id, seen_devices.get(device_id) if source else None, now=now
   )
+  if first_uptime:
+    event["first_uptime"] = True
+  if first_battery:
+    event["first_battery"] = True
   event["topic_kind"] = topic_kind
   if not was_online and source:
     event["presence_transition"] = "online"
@@ -1964,6 +2051,8 @@ def _within_map_radius(lat: Any, lon: Any) -> bool:
 
 
 def _evict_device(device_id: str) -> bool:
+  state.battery_reports.pop(_battery_key(device_id), None)
+  state.uptime_reports.pop(_battery_key(device_id), None)
   removed = False
   if device_id in devices:
     devices.pop(device_id, None)
@@ -2050,6 +2139,7 @@ def _node_api_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
   last_seen_iso = _iso_from_ts(last_seen)
   role_value = state.role or device_roles.get(device_id)
   device_role = _device_role_code(role_value)
+  battery = _battery_fields(device_id)
   return {
     "public_key": device_id,
     "name": (state.name or device_names.get(device_id) or ""),
@@ -2065,7 +2155,8 @@ def _node_api_payload(device_id: str, state: "DeviceState") -> Dict[str, Any]:
     "last_seen": last_seen_iso,
     "timestamp": int(last_seen) if last_seen else None,
     "first_seen": last_seen_iso,
-    "battery_voltage": 0,
+    "battery_voltage": battery.get("battery_mv", 0) / 1000,
+    **battery,
   }
 
 
@@ -2108,60 +2199,91 @@ def _history_edge_payload(edge: Dict[str, Any]) -> Dict[str, Any]:
   }
 
 
-def _extract_token(headers: Dict[str, str]) -> Optional[str]:
-  auth = headers.get("authorization")
-  if auth:
-    parts = auth.strip().split()
-    if len(parts) == 2 and parts[0].lower() == "bearer":
-      return parts[1]
-    return auth.strip()
-  return headers.get("x-access-token") or headers.get("x-token")
+def _credentials(conn):
+  for source, names in (
+    (conn.query_params, ("token", "access_token", "auth")),
+    (conn.headers, ("authorization", "x-token", "x-access-token")),
+  ):
+    for name in names:
+      if name not in source:
+        continue
+      values = (source.getlist(name) if hasattr(source, "getlist")
+                else [source[name]])
+      for value in values:
+        if name == "authorization":
+          parts = value.strip().split()
+          if len(parts) == 2 and parts[0].lower() == "bearer":
+            value = parts[1]
+          else:
+            value = value.strip()
+        yield value
 
 
-def _extract_cookie_token(headers: Dict[str, str], key: str) -> Optional[str]:
-  cookie = headers.get("cookie")
-  if not cookie:
-    return None
-  for part in cookie.split(";"):
-    part = part.strip()
-    if not part:
-      continue
-    if part.startswith(f"{key}="):
-      return part[len(key) + 1 :]
-  return None
+def _verified(conn):
+  if not TURNSTILE_ENABLED:
+    return True
+  proof = conn.cookies.get("meshmap_auth")
+  return bool(proof and turnstile_verifier and
+              turnstile_verifier.verify_auth_token(proof))
+
+
+def _map_response(request, content):
+  page = HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  if PROD_MODE and PROD_TOKEN and _verified(request):
+    browser.issue(request, page, _session_cookie_path())
+    page.headers["X-Map-Session"] = "issued"
+  return page
+
+
+def _same_origin(conn):
+  return conn.headers.getlist("origin") == [browser.origin(conn)]
+
+
+def _access(conn, socket=False):
+  """Return seconds remaining; unlimited for integrations and open mode."""
+  if not PROD_MODE:
+    return float("inf")
+  if not PROD_TOKEN:
+    return 0
+  supplied = list(_credentials(conn))
+  if supplied:
+    return float("inf") if all(v == PROD_TOKEN for v in supplied) else 0
+  if not hasattr(conn, "cookies") or not _verified(conn):
+    return 0
+  if (socket or "origin" in conn.headers) and not _same_origin(conn):
+    return 0
+  return browser.remaining(conn, _session_cookie_path())
 
 
 def _require_prod_token(request: Request) -> None:
-  if not PROD_MODE:
-    return
-  if not PROD_TOKEN:
+  if PROD_MODE and not PROD_TOKEN:
     raise HTTPException(status_code=503, detail="prod_token_not_set")
-  token = request.query_params.get("token"
-                                  ) or request.query_params.get("access_token")
-  if not token:
-    token = _extract_token(request.headers)
-  if token != PROD_TOKEN:
+  if not _access(request):
     raise HTTPException(status_code=401, detail="unauthorized")
+
+
+@app.middleware("http")
+async def session_cache_policy(request: Request, call_next):
+  response = await call_next(request)
+  if PROD_MODE and not request.url.path.startswith(public_app_path("/static/")):
+    response.headers["Cache-Control"] = "no-store"
+  return response
+
+
+@app.post("/session/renew", include_in_schema=False)
+def renew_session(request: Request):
+  if not PROD_MODE or not _same_origin(request) or list(_credentials(request)):
+    raise HTTPException(status_code=403)
+  _require_prod_token(request)
+  response = Response(status_code=204)
+  return browser.issue(request, response, _session_cookie_path())
 
 
 app.include_router(create_weather_router(_require_prod_token))
 
 
 def _ws_authorized(ws: WebSocket) -> bool:
-  if TURNSTILE_ENABLED and turnstile_verifier:
-    auth_token = _extract_cookie_token(ws.headers, "meshmap_auth") or \
-                 ws.query_params.get("auth") or \
-                 _extract_token(ws.headers)
-    if auth_token and turnstile_verifier.verify_auth_token(auth_token):
-      return True
-  if not PROD_MODE:
-    return True
-  if not PROD_TOKEN:
-    return False
-  token = ws.query_params.get("token") or ws.query_params.get("access_token")
-  if not token:
-    token = _extract_token(ws.headers)
-  return token == PROD_TOKEN
+  return bool(_access(ws, socket=True))
 
 
 def _load_state() -> None:
@@ -2192,6 +2314,38 @@ def _load_state() -> None:
 
   devices.clear()
   devices.update(loaded_devices)
+  state.uptime_reports.clear()
+  reports = data.get("uptime_reports")
+  if isinstance(reports, dict):
+    for key, row in reports.items():
+      if len(state.uptime_reports) >= 10000:
+        break
+      if (len(key) <= 128 and (key in devices or key.lower() in devices)
+          and isinstance(row, list) and len(row) == 2 and _valid_uptime(row[0])
+          and type(row[1]) in (int, float) and 0 < row[1] <= time.time()):
+        state.uptime_reports[_battery_key(key)] = tuple(row)
+  state.battery_reports.clear()
+  histories = data.get("battery_history")
+  if BATTERYINFO and isinstance(histories, dict):
+    now = time.time()
+    for key, rows in histories.items():
+      if len(state.battery_reports) >= BATTERY_LIMIT:
+        break
+      if ((key not in devices and key.lower() not in devices)
+          or not isinstance(rows, list) or len(key) > 128):
+        continue
+      samples = []
+      for row in rows[-48:]:
+        if not isinstance(row, list) or len(row) not in (2, 3):
+          continue
+        ts, mv = row[:2]
+        if (type(ts) in (float, int) and 0 < ts <= now
+            and type(mv) is int and 0 < mv < 65535
+            and (not samples or ts > samples[-1][0])):
+          samples.append(_battery_sample(*row))
+      if samples:
+        ts, mv = samples[-1][:2]
+        state.battery_reports[_battery_key(key)] = (mv, ts, tuple(samples))
   trails.clear()
   trails.update(data.get("trails") or {})
   seen_devices.clear()
@@ -2456,12 +2610,20 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
   loop: asyncio.AbstractEventLoop = userdata["loop"]
 
   now = time.time()
-  mqtt_presence_event = _record_mqtt_presence(msg.topic, msg.payload, now)
+  mqtt_presence_event = _record_mqtt_presence(
+    msg.topic, msg.payload, now, retained=getattr(msg, "retain", False)
+  )
   if mqtt_presence_event:
     device_id = mqtt_presence_event["device_id"]
+    if mqtt_presence_event["type"] == "battery":
+      if mqtt_presence_event["updated"] and device_id in devices:
+        loop.call_soon_threadsafe(update_queue.put_nowait, mqtt_presence_event)
+      return
     should_broadcast = False
     transition = mqtt_presence_event.get("presence_transition")
-    if transition in ("online", "offline"):
+    if (mqtt_presence_event.get("first_battery") or mqtt_presence_event.get("first_uptime")) and device_id in devices:
+      should_broadcast = True
+    elif transition in ("online", "offline"):
       should_broadcast = True
     elif mqtt_presence_event.get("mqtt_seen_ts") and device_id in devices:
       last_sent = last_seen_broadcast.get(device_id, 0)
@@ -2695,7 +2857,7 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
   message_hash = debug.get("packet_hash") or decoder_meta.get("messageHash")
   snr_values = decoder_meta.get("snrValues")
   path_header = decoder_meta.get("path")
-  path_length = decoder_meta.get("pathLength")
+  path_hash_size = decoder_meta.get("pathHashSize")
   direction = debug.get("direction")
   receiver_id = _device_id_from_topic(msg.topic)
   route_origin_id = None
@@ -2751,12 +2913,13 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
       state.state_dirty = True
 
   route_hashes = None
-  if path_hashes and isinstance(path_hashes, list):
+  # Trace carries measured hops. Path payloads are encrypted; only flood
+  # headers record traversed hops. Direct headers are future instructions.
+  if payload_type == 9:
     route_hashes = path_hashes
-  elif payload_type not in (8, 9) and isinstance(path_header, list):
-    if route_type in (0, 1):
-      route_hashes = path_header
-  route_hashes = _normalize_route_hashes_for_path_length(route_hashes, path_length)
+  elif route_type in (0, 1):
+    route_hashes = path_header
+  route_hashes = _normalize_route_hashes_for_width(route_hashes, path_hash_size)
 
   route_emitted = False
   if route_hashes and payload_type in ROUTE_PAYLOAD_TYPES_SET:
@@ -2849,6 +3012,14 @@ async def broadcaster():
           "trail": trails.get(device_id, []),
         }
         await _broadcast_payloads([payload])
+      continue
+
+    if isinstance(event, dict) and event.get("type") == "battery":
+      key = event["device_id"]
+      fields = _telemetry_fields(key)
+      if key in devices and fields:
+        await _broadcast_payloads([{"type": "device_seen", "device_id": key,
+                                    **fields}])
       continue
 
     if isinstance(event, dict) and event.get("type") == "device_seen":
@@ -3176,6 +3347,8 @@ async def reaper():
 
         for dev_id in stale:
           devices.pop(dev_id, None)
+          state.battery_reports.pop(_battery_key(dev_id), None)
+          state.uptime_reports.pop(_battery_key(dev_id), None)
           trails.pop(dev_id, None)
           state.last_seen_in_path.pop(dev_id, None)
           state.state_dirty = True
@@ -3243,6 +3416,10 @@ async def reaper():
       PATH_TTL_SECONDS if PATH_TTL_SECONDS > 0 else 0,
     )
     prune_after = max(retention_window * 3, 900) if retention_window > 0 else 86400
+    for reports in (state.battery_reports, state.uptime_reports):
+      for key, report in _stable_dict_copy(reports).items():
+        if key not in devices and key.lower() not in devices and now - report[1] > prune_after:
+          reports.pop(key, None)
     for dev_id, last in _stable_dict_copy(seen_devices).items():
       if now - last > prune_after:
         seen_devices.pop(dev_id, None)
@@ -3280,8 +3457,10 @@ def _is_allowlisted_bot(request: Request) -> bool:
 
 def _check_turnstile_auth(request: Request) -> bool:
   """Check if user has valid Turnstile auth token."""
-  if not TURNSTILE_ENABLED or not turnstile_verifier:
+  if not TURNSTILE_ENABLED:
     return True
+  if not turnstile_verifier:
+    return False
 
   # Allowlist common embed bots (Discord, Slack, etc.)
   if _is_allowlisted_bot(request):
@@ -3460,6 +3639,7 @@ def root(request: Request):
       CORESCOPE_URL,
     "BEACON_URL":
       BEACON_URL,
+    "BATTERYINFO": str(BATTERYINFO).lower(),
     "QR_CODE_BUTTON_ENABLED":
       str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION":
@@ -3496,8 +3676,6 @@ def root(request: Request):
       trail_info_suffix,
     "PROD_MODE":
       str(PROD_MODE).lower(),
-    "PROD_TOKEN":
-      PROD_TOKEN,
     "MAP_START_LAT":
       MAP_START_LAT,
     "MAP_START_LON":
@@ -3578,7 +3756,7 @@ def root(request: Request):
   content = _apply_branding(
     content, og_image_tag, twitter_image_tag, social_title
   )
-  return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  return _map_response(request, content)
 
 
 def _preview_tile_url(
@@ -3908,12 +4086,13 @@ def map_page(request: Request):
   """Serve the map page (with Turnstile auth check)."""
   # If Turnstile is enabled and user isn't authenticated, redirect to landing
   if TURNSTILE_ENABLED and not _check_turnstile_auth(request):
-    print("[map] Unauthenticated user accessing /map, redirecting to /")
-    home = html.escape(public_app_path("/"), quote=True)
-    return HTMLResponse(
-      f"<script>window.location.href = '{home}';</script>",
-      status_code=303,
-      headers={"Cache-Control": "no-store"},
+    query = urlencode([
+      (key, value) for key, value in request.query_params.multi_items()
+      if key.lower() not in ("token", "access_token", "auth")
+    ])
+    return RedirectResponse(
+      public_app_path("/") + ("?" + query if query else ""),
+      status_code=303, headers={"Cache-Control": "no-store"},
     )
 
   # Otherwise serve the map page
@@ -3949,6 +4128,7 @@ def map_page(request: Request):
     "PACKET_ANALYZER_URL": PACKET_ANALYZER_URL,
     "CORESCOPE_URL": CORESCOPE_URL,
     "BEACON_URL": BEACON_URL,
+    "BATTERYINFO": str(BATTERYINFO).lower(),
     "QR_CODE_BUTTON_ENABLED": str(QR_CODE_BUTTON_ENABLED).lower(),
     "APP_VERSION": APP_VERSION,
     "ASSET_VERSION": ASSET_VERSION,
@@ -3967,7 +4147,6 @@ def map_page(request: Request):
     "HISTORY_LINK_SCALE": HISTORY_LINK_SCALE,
     "TRAIL_INFO_SUFFIX": trail_info_suffix,
     "PROD_MODE": str(PROD_MODE).lower(),
-    "PROD_TOKEN": PROD_TOKEN,
     "MAP_START_LAT": MAP_START_LAT,
     "MAP_START_LON": MAP_START_LON,
     "MAP_START_ZOOM": MAP_START_ZOOM,
@@ -4012,7 +4191,7 @@ def map_page(request: Request):
   content = _apply_branding(
     content, og_image_tag, twitter_image_tag, social_title
   )
-  return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+  return _map_response(request, content)
 
 
 @app.get("/manifest.webmanifest")
@@ -4752,6 +4931,8 @@ async def verify_turnstile(request: Request):
     response.set_cookie(
       key="meshmap_auth",
       value=auth_token,
+      httponly=True,
+      secure=browser.origin(request).startswith("https:"),
       max_age=TURNSTILE_TOKEN_TTL_SECONDS,
       path=_session_cookie_path(),
       samesite="lax",
@@ -4802,7 +4983,19 @@ async def ws_endpoint(ws: WebSocket):
       timeout=max(0.01, WEBSOCKET_SEND_TIMEOUT_SECONDS),
     )
     while True:
-      await ws.receive_text()
+      remaining = _access(ws, socket=True)
+      if not remaining:
+        clients.discard(ws)
+        await ws.close(code=4001)
+        return
+      if remaining == float("inf"):
+        await ws.receive_text()
+        continue
+      # Recheck revocation even when the browser sends no messages.
+      try:
+        await asyncio.wait_for(ws.receive_text(), min(remaining, 2))
+      except asyncio.TimeoutError:
+        continue
   except (WebSocketDisconnect, asyncio.TimeoutError):
     pass
   except RuntimeError:

@@ -25,6 +25,8 @@ client = TestClient(app.app, follow_redirects=False)
 for prefix in dict.fromkeys((base, "")):
   page = client.get(prefix + "/")
   assert page.status_code == 200
+  assert "meshmap_session" not in client.cookies
+  assert "data-prod-token" not in page.text
   assert client.get(prefix or "/").status_code == 200
   for name, mime in [("styles.css", "css"), ("map-renderer.mjs", "javascript"),
                      ("app.js", "javascript"), ("turnstile.js", "javascript")]:

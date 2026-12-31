@@ -812,6 +812,22 @@
       white-space: nowrap;
     }
 
+    .battery-filter[hidden] { display: none; }
+    .battery-chart { display: grid; width: 180px; margin: 6px 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .battery-axis { display: flex; justify-content: space-between; }
+    .node-battery {
+      display: inline-block;
+      padding: 0 5px;
+      border-radius: 6px;
+      font-weight: 700;
+      color: #0f172a;
+      background: #7dd3fc;
+    }
+
+    .node-battery.charge-high { background: #4ade80; }
+    .node-battery.charge-low { background: #fbbf24; }
+    .node-battery.charge-critical { background: #f87171; }
+
     .weather-wind-icon {
       background: transparent;
       border: 0;
@@ -1615,8 +1631,7 @@
     }
 
     .route-animated {
-      stroke-dasharray: 12 18;
-      animation: route-dash 8s linear infinite;
+      animation: route-dash 1.2s linear infinite;
       stroke-linecap: butt;
       stroke-linejoin: miter;
       pointer-events: auto;
@@ -1679,7 +1694,7 @@
 
     @keyframes route-dash {
       to {
-        stroke-dashoffset: -200;
+        stroke-dashoffset: var(--route-dash-shift, -30px);
       }
     }
 

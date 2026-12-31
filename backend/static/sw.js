@@ -3,8 +3,8 @@ const meshmapHomePath = MESHMAP_APP_BASE ? `${MESHMAP_APP_BASE}/` : '/';
 const meshmapManifestPath = MESHMAP_APP_BASE
   ? `${MESHMAP_APP_BASE}/manifest.webmanifest`
   : '/manifest.webmanifest';
-const CACHE_NAME = 'meshmap-pwa-v19-maplibre622';
-const CORE_ASSETS = [meshmapHomePath, meshmapManifestPath];
+const CACHE_NAME = 'meshmap-pwa-v32-route-cadence';
+const CORE_ASSETS = [meshmapManifestPath];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -27,33 +27,23 @@ async function cacheFirst(request) {
   if (cached) return cached;
   const response = await fetch(request);
   // Do not persist a failed worker/static response and block later retries.
-  if (response.ok) {
+  if (response.ok && !response.redirected &&
+      !/no-store|private/i.test(response.headers.get('cache-control') || '')) {
     const cache = await caches.open(CACHE_NAME);
     await cache.put(request, response.clone());
   }
   return response;
 }
 
-async function networkFirst(request) {
-  try {
-    const response = await fetch(new Request(request, { cache: 'no-store' }));
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
-    return response;
-  } catch (err) {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    return caches.match(meshmapHomePath);
-  }
-}
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (['token', 'access_token', 'auth'].some(k => url.searchParams.has(k))) return;
 
   if (event.request.mode === 'navigate') {
-    event.respondWith(networkFirst(event.request));
+    // Never persist HTML, verification pages or API navigations.
     return;
   }
 

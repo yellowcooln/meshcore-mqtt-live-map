@@ -33,6 +33,7 @@ def _run_popup_case(case, refresh=None):
   script = r"""
 const assert = require('node:assert/strict');
 const markers = new Map(), deviceData = new Map(), deviceMeta = new Map();
+const mqttOnlyVisible = false, batteryOnlyVisible = false;
 const polylines = new Map(), copies = [];
 const nodeA = {device_id: 'ab'.repeat(32), lat: 34.1, lon: -118.2};
 const nodeB = {device_id: 'cd'.repeat(32), lat: 35.3, lon: -119.4};
@@ -231,6 +232,7 @@ def test_full_map_share_still_includes_the_current_view_settings():
   # Characterization: this existing action is intentionally not shortened.
   case = r"""
 const url = new URL(buildMapShareUrl());
+assert.equal(url.searchParams.has('auth'), false);
 assert.equal(url.pathname, '/socal/map');
 assert.equal(url.searchParams.has('node'), false);
 assert.equal(url.searchParams.has('repeater'), false);

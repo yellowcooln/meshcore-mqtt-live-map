@@ -309,7 +309,7 @@ if (!validLayers.has(queryLayer) && validLayers.has(storedLayer)) {
 }
 
 const prodMode = String(config.prodMode).toLowerCase() === 'true';
-const apiToken = config.prodToken || '';
+
 const qrCodeButtonEnabled =
   String(config.qrCodeButtonEnabled).toLowerCase() === 'true';
 const routeHistoryEnabled =
@@ -326,14 +326,7 @@ if (map.attributionControl) {
     `<a href="${privacyHref}" target="_blank" rel="noopener">Privacy</a>`
   );
 }
-const tokenHeaders = () => (prodMode && apiToken ? { 'x-access-token': apiToken } : {});
-const withToken = (path) => {
-  const resolved = apiPath(path);
-  if (!prodMode || !apiToken) return resolved;
-  const url = new URL(resolved, window.location.origin);
-  url.searchParams.set('token', apiToken);
-  return `${url.pathname}${url.search}`;
-};
+
 
 const markers = new Map();   // device_id -> Leaflet marker
 const polylines = new Map(); // device_id -> Leaflet polyline
@@ -341,6 +334,7 @@ const markerLayer = L.layerGroup().addTo(map);
 const trailLayer = L.layerGroup().addTo(map);
 let nodesVisible = true;
 let mqttOnlyVisible = false;
+let batteryOnlyVisible = false;
 const routeLines = new Map(); // route_id -> { line, timeout }
 const routeCache = new Map(); // route_id -> raw route payload
 const deviceMeta = new Map(); // device_id -> { lat, lon, name }
@@ -361,32 +355,30 @@ const FLOW_MIN_DURATION_MS = 2800;
 const FLOW_MAX_DURATION_MS = 9000;
 let arcadeAnimFrame = null;
 
+// Half the growth above the default 8px radius; cap at 16px.
+function nodeStrokeScale() {
+  return nodeMarkerRadius <= 8 ? nodeMarkerRadius / 8 : Math.min(1.5, 1 + (nodeMarkerRadius - 8) / 16);
+}
+
 function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
   const isFanout = routeMode === 'fanout';
   const payloadNum = Number(payloadType);
   const isAdvert = payloadNum === 4;
   const isTrace = payloadNum === 8 || payloadNum === 9;
-  const isMessage = payloadNum === 2 || payloadNum === 5;
+  const isMessage = [2, 5, 6, 10].includes(payloadNum);
   const style = {
     color: isAdvert
       ? '#2ecc71'
       : (isTrace ? '#ff7a1a' : (isMessage ? '#2b8cff' : (isFanout ? '#2b8cff' : '#ff7a1a'))),
-    weight: isFanout ? 4 : 5,
+    weight: 4 * nodeStrokeScale() + (isFanout ? 0 : Math.min(1, Math.max(0, (nodeMarkerRadius - 6) / 2))),
     opacity: isFanout ? 0.85 : 0.9,
     lineCap: 'butt',
     lineJoin: 'miter',
   };
-  if (isAdvert) {
-    style.dashArray = '2 10';
-  } else if (isMessage) {
-    style.dashArray = '6 12';
-  } else if (isTrace) {
-    style.dashArray = '8 14';
-  } else if (!isFanout) {
-    style.dashArray = '8 14';
-  }
+  // Match the previous animated CSS pattern at the default size.
+  style.dashArray = '12 18';
   if (arcadeMode) {
-    style.weight = isFanout ? 3 : 2.5;
+    style.weight = Math.max(1, (isFanout ? 3 : 2.5) * nodeStrokeScale());
     style.opacity = 0.42;
     style.lineCap = 'round';
     style.lineJoin = 'round';
@@ -400,6 +392,7 @@ function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
       style.dashArray = '2 20';
     }
   }
+  style.dashArray = style.dashArray.split(' ').map(n => Number(n) * nodeStrokeScale()).join(' ');
   return style;
 }
 
@@ -725,6 +718,10 @@ let showLabels = storedLabels === 'true';
 if (storedLabels === null) {
   localStorage.setItem('meshmapShowLabels', 'false');
 }
+// Battery highlight is a personal view preference: localStorage only, off by default.
+const batteryInfoEnabled = config.batteryInfo === 'true';
+let showBattery = batteryInfoEnabled &&
+  localStorage.getItem('meshmapShowBattery') === 'true';
 const validUnits = new Set(['km', 'mi']);
 let distanceUnits = (localStorage.getItem('meshmapDistanceUnits') || defaultDistanceUnits || 'km').toLowerCase();
 if (!validUnits.has(distanceUnits)) {
@@ -735,8 +732,8 @@ if (validUnits.has(queryUnits)) {
   distanceUnits = queryUnits;
   localStorage.setItem('meshmapDistanceUnits', distanceUnits);
 }
-const NODE_RADIUS_MIN = 4;
-const NODE_RADIUS_MAX = 14;
+const NODE_RADIUS_MIN = 2;
+const NODE_RADIUS_MAX = 28;
 const envNodeRadius = Number(config.nodeRadius);
 const defaultNodeRadius = Number.isFinite(envNodeRadius) ? envNodeRadius : 8;
 let nodeMarkerRadius = defaultNodeRadius;
@@ -1052,22 +1049,22 @@ function meshCoreContactTypeForDevice(d) {
 
 function markerStyleForRole(role) {
   if (role === 'repeater') {
-    return { color: '#1d4ed8', fillColor: '#2b8cff', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#1d4ed8', fillColor: '#2b8cff', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
   if (role === 'companion') {
-    return { color: '#6b21a8', fillColor: '#a855f7', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#6b21a8', fillColor: '#a855f7', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
   if (role === 'room') {
-    return { color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+    return { color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
   }
-  return { color: '#4b5563', fillColor: '#d1d5db', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 };
+  return { color: '#4b5563', fillColor: '#d1d5db', fillOpacity: 0.95, radius: nodeMarkerRadius, weight: 2 * nodeStrokeScale() };
 }
 
 function markerStyleForDevice(d) {
   const role = resolveRole(d);
   const base = markerStyleForRole(role);
   if (isMqttOnline(d)) {
-    return { ...base, color: '#22c55e', weight: 3 };
+    return { ...base, color: '#22c55e', weight: 3 * nodeStrokeScale() };
   }
   return base;
 }
@@ -1217,7 +1214,7 @@ function successRateToColor(rate) {
 
 async function fetchCoverageData() {
   try {
-    const response = await fetch(withToken('/coverage'));
+    const response = await fetch(apiPath('/coverage'));
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
       throw new Error(`HTTP ${response.status}: ${errorText}`);
@@ -1669,9 +1666,7 @@ function buildRadarCountryLookupUrl(lat, lon) {
   lookup.searchParams.set('lon', String(lon));
   lookup.searchParams.set('zoom', '3');
   lookup.searchParams.set('addressdetails', '1');
-  if (lookup.origin === window.location.origin && prodMode && apiToken) {
-    lookup.searchParams.set('token', apiToken);
-  }
+
   return lookup.toString();
 }
 
@@ -1867,9 +1862,7 @@ async function fetchWeatherWindSamples(points) {
   url.searchParams.set('longitude', lonCsv);
   url.searchParams.set('current', 'wind_speed_10m,wind_direction_10m');
   url.searchParams.set('wind_speed_unit', distanceUnits === 'mi' ? 'mph' : 'kmh');
-  if (url.origin === window.location.origin && prodMode && apiToken) {
-    url.searchParams.set('token', apiToken);
-  }
+
   const response = await fetch(url.toString(), { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
@@ -2046,9 +2039,17 @@ function startRadarPreload() {
   if (!map.hasLayer(radarLayerGroup)) {
     radarLayerGroup.addTo(map);
   }
-  const finish = () => stopRadarPreload(false);
-  radarLayer.once('load', finish);
-  radarPreloadTimeout = window.setTimeout(finish, 3000);
+  // Leaflet still accesses its map after firing 'load' inside _tileReady.
+  // Wait for the callback to unwind before removing the preload layer.
+  const layer = radarLayer;
+  const finish = () => {
+    layer.off('load', loaded);
+    if (radarPreloading && radarPreloadTimeout === timer) stopRadarPreload(false);
+  };
+  const loaded = () => queueMicrotask(finish);
+  const timer = window.setTimeout(finish, 3000);
+  radarPreloadTimeout = timer;
+  layer.once('load', loaded);
 }
 
 async function refreshRadarLayer(options = {}) {
@@ -2232,6 +2233,8 @@ function setRadarVisible(visible) {
 }
 
 function updateNodeSizeUi() {
+  // Move one complete dash + gap per cycle, including on saved-size startup.
+  document.documentElement.style.setProperty('--route-dash-shift', `${-30 * nodeStrokeScale()}px`);
   if (nodeSizeInput) {
     nodeSizeInput.value = String(nodeMarkerRadius);
   }
@@ -2249,6 +2252,11 @@ function setNodeMarkerRadius(value, persist = true) {
   }
   updateNodeSizeUi();
   refreshOnlineMarkers();
+  // Change geometry only: filtered routes must stay hidden.
+  routeLines.forEach(({ line, payloadType, routeMode }) => {
+    const { weight, dashArray } = routeStyleForDisplay(payloadType, routeMode, arcadeModeEnabled);
+    line.setStyle({ weight, dashArray });
+  });
 }
 
 function setNodesVisible(visible) {
@@ -2777,7 +2785,7 @@ function routeMatchesRoleFilter(meta) {
 }
 
 function routeVisibleForCurrentFilters(meta) {
-  return nodesVisible && !mqttOnlyVisible &&
+  return nodesVisible && !mqttOnlyVisible && !batteryOnlyVisible &&
     routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
     routeMatchesRoleFilter(meta);
 }
@@ -3001,7 +3009,7 @@ function showRouteDetails(meta) {
     const totalDistance = Number.isFinite(meta.distance_m)
       ? formatDistanceUnits(meta.distance_m)
       : null;
-    routeDetailsTotal.textContent = totalDistance ? `Total distance: ${totalDistance}` : '';
+    routeDetailsTotal.textContent = [meta.payload_label, totalDistance && `Total distance: ${totalDistance}`].filter(Boolean).join(' · ');
   }
 
   if (routeDetailsContent) {
@@ -3197,9 +3205,9 @@ function renderPeerLines(origin, incoming, outgoing) {
   clearPeerLines();
   if (!peersActive || !nodesVisible) return;
   if (!origin || origin.lat == null || origin.lon == null) return;
-  if (mqttOnlyVisible && peersSelectedId) {
+  if ((mqttOnlyVisible || batteryOnlyVisible) && peersSelectedId) {
     const selectedDevice = deviceData.get(peersSelectedId);
-    if (selectedDevice && !devicePassesMqttOnlyFilter(selectedDevice)) return;
+    if (selectedDevice && !devicePassesNodeFilters(selectedDevice)) return;
   }
   if (peersSelectedId) {
     const selectedDevice = deviceData.get(peersSelectedId);
@@ -3216,8 +3224,8 @@ function renderPeerLines(origin, incoming, outgoing) {
       ? resolveRole(peerDevice)
       : resolveRole({ role: peer.role });
     if (!visibleRoles.has(peerRole)) return;
-    if (mqttOnlyVisible && peer.peer_id) {
-      if (peerDevice && !devicePassesMqttOnlyFilter(peerDevice)) return;
+    if ((mqttOnlyVisible || batteryOnlyVisible) && peer.peer_id) {
+      if (peerDevice && !devicePassesNodeFilters(peerDevice)) return;
     }
     const line = L.polyline([originLatLng, [peer.lat, peer.lon]], {
       pane: 'peerPane',
@@ -3368,7 +3376,7 @@ async function selectPeerNode(deviceId) {
     peersMeta.hidden = true;
   }
   try {
-    const res = await fetch(withToken(`/peers/${encodeURIComponent(deviceId)}`), { headers: tokenHeaders() });
+    const res = await fetch(apiPath(`/peers/${encodeURIComponent(deviceId)}`));
     if (!res.ok) {
       throw new Error(`peers ${res.status}`);
     }
@@ -3585,15 +3593,16 @@ function isMqttOnline(d) {
   return mqttOnlineSeconds > 0 && (now - lastSeen) <= mqttOnlineSeconds;
 }
 
-function devicePassesMqttOnlyFilter(d) {
-  return !mqttOnlyVisible || isMqttOnline(d);
+function devicePassesNodeFilters(d) {
+  return (!mqttOnlyVisible || isMqttOnline(d)) &&
+    (!batteryOnlyVisible || deviceBattery(d) !== null);
 }
 
 function shouldShowDeviceOnMap(d) {
   return Boolean(d) &&
     nodesVisible &&
     visibleRoles.has(resolveRole(d)) &&
-    devicePassesMqttOnlyFilter(d) &&
+    devicePassesNodeFilters(d) &&
     latLngInViewport(d.lat, d.lon);
 }
 
@@ -3628,7 +3637,7 @@ function setMqttOnlyVisible(visible) {
   });
   if (peersActive && peersData) {
     const selectedDevice = peersSelectedId ? deviceData.get(peersSelectedId) : null;
-    if (selectedDevice && !devicePassesMqttOnlyFilter(selectedDevice)) {
+    if (selectedDevice && !devicePassesNodeFilters(selectedDevice)) {
       clearPeerLines();
     } else {
       renderCurrentPeers();
@@ -3637,18 +3646,85 @@ function setMqttOnlyVisible(visible) {
   refreshStats();
 }
 
+function deviceBattery(d) {
+  const mv = d?.battery_mv;
+  return Number.isInteger(mv) && mv > 0 && mv < 65535 ? mv : null;
+}
+
+// Rough resting-voltage curve for one conventional 4.2 V Li-ion/LiPo cell.
+function batteryPercent(mv) {
+  if (!Number.isInteger(mv) || mv < 2500 || mv > 4350) return null;
+  if (mv >= 4200) return 100;
+  if (mv <= 3200) return 0;
+  const curve = [[3200, 0], [3500, 5], [3700, 20], [3800, 40],
+                 [3850, 50], [3950, 70], [4100, 88], [4200, 100]];
+  for (let i = 1; i < curve.length; i++) {
+    const [end, high] = curve[i];
+    if (mv > end) continue;
+    const [start, low] = curve[i - 1];
+    const estimate = low + (mv - start) * (high - low) / (end - start);
+    return Math.min(99, Math.round(estimate));
+  }
+}
+
+function batteryBadgeHtml(mv, reported, detailed = false) {
+  const supplied = Number.isFinite(reported) && reported >= 0 && reported <= 100;
+  const pct = supplied ? Math.round(reported) : batteryPercent(mv);
+  const volts = `${(mv / 1000).toFixed(3)} V`;
+  if (pct === null) return `<span class="node-battery">${volts}</span>`;
+  const level = pct < 20 ? 'critical' : pct < 50 ? 'low' : 'high';
+  const prefix = detailed ? `${volts} · ≈` : (supplied ? '' : '≈');
+  return `<span class="node-battery charge-${level}">${prefix}${pct}%</span>`;
+}
+
+function formatReportedUptime(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  return (days ? `${days}d ` : '') + (days || hours ? `${hours}h ` : '') + `${minutes}m`;
+}
+
+function batteryGraph(history) {
+  if (!Array.isArray(history)) return '';
+  const rows = history.slice(-48).filter(row => Array.isArray(row) &&
+    Number.isFinite(row[0]) && Number.isInteger(row[1]) && row[1] > 0 && row[1] < 65535);
+  if (rows.length < 2) return '';
+  const range = rows.at(-1)[0] - rows[0][0];
+  if (!(range > 0)) return '';
+  const values = rows.map(row => row[1]);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const points = rows.map(([ts, mv]) => {
+    const x = 3 + 174 * (ts - rows[0][0]) / range;
+    const y = hi === lo ? 20 : 36 - 32 * (mv - lo) / (hi - lo);
+    return `${x},${y}`;
+  });
+  const caption = `${(lo/1000).toFixed(3)}–${(hi/1000).toFixed(3)} V · ${Math.ceil(range/60)} min`;
+  const clock = ts => new Date(ts * 1000).toLocaleTimeString(undefined, {
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  return `<span class="battery-chart">
+    <span>Min ${(lo/1000).toFixed(3)} V · Max ${(hi/1000).toFixed(3)} V</span>
+    <svg width="180" height="40" role="img" aria-label="Battery ${caption}">
+    <polyline points="${points.join(' ')}" fill="none" stroke="currentColor" stroke-width="2"/>
+    </svg><span class="battery-axis"><time>${clock(rows[0][0])}</time>
+    <span>${Math.ceil(range / 60)} min</span><time>${clock(rows.at(-1)[0])}</time></span></span>`;
+}
+
 function updateMarkerLabel(m, d) {
   if (!m || !d) return;
-  if (!showLabels) {
+  const name = showLabels ? deviceDisplayName(d) : '';
+  const battery = showBattery ? deviceBattery(d) : null;
+  if (!name && !battery) {
     if (m.getTooltip()) m.unbindTooltip();
     return;
   }
-  const label = deviceDisplayName(d);
-  if (!label) return;
+  const label = [name ? escapeHtml(name) : '', battery ? batteryBadgeHtml(battery, d.battery_pct_est) : '']
+    .filter(Boolean).join(' ');
   if (m.getTooltip()) {
-    m.setTooltipContent(escapeHtml(label));
+    m.setTooltipContent(label);
   } else {
-    m.bindTooltip(escapeHtml(label), {
+    m.bindTooltip(label, {
       permanent: true,
       direction: 'top',
       className: 'node-label',
@@ -3853,6 +3929,23 @@ function setLabelsActive(active) {
   if (labelsToggle) {
     labelsToggle.textContent = showLabels ? 'Labels On' : 'Labels Off';
     labelsToggle.classList.toggle('active', showLabels);
+  }
+}
+
+function setBatteryActive(active) {
+  showBattery = Boolean(active);
+  localStorage.setItem('meshmapShowBattery', showBattery ? 'true' : 'false');
+  markers.forEach((m, id) => {
+    const d = deviceData.get(id);
+    if (!d) return;
+    updateMarkerLabel(m, d);
+    if (m.isPopupOpen()) m.getPopup().update();
+  });
+  const batteryToggle = document.getElementById('battery-toggle');
+  if (batteryToggle) {
+    batteryToggle.textContent = showBattery ? 'Battery On' : 'Battery Off';
+    batteryToggle.classList.toggle('active', showBattery);
+    batteryToggle.setAttribute('aria-pressed', String(showBattery));
   }
 }
 
@@ -5711,7 +5804,10 @@ function formatLastContact(tsSeconds) {
 function payloadTypeLabel(pt) {
   const val = Number(pt);
   if (val === 4) return 'Advert';
-  if (val === 8 || val === 9) return 'Trace';
+  if (val === 8) return 'Path';
+  if (val === 9) return 'Trace';
+  if (val === 6) return 'GroupData';
+  if (val === 10) return 'Multipart';
   if (val === 2 || val === 5) return 'Message';
   return Number.isFinite(val) ? `Type ${val}` : 'Unknown';
 }
@@ -6196,7 +6292,7 @@ function makePopup(d) {
     box_size: '14',
     border: '4'
   });
-  const qrCodeUrl = publicKey ? withToken(`/qr?${qrParams.toString()}`) : '';
+  const qrCodeUrl = publicKey ? apiPath(`/qr?${qrParams.toString()}`) : '';
   const popupId = publicKey
     ? `<button
         type="button"
@@ -6244,6 +6340,10 @@ function makePopup(d) {
             title="Copy location"
           >${escapeHtml(locationText)}</button><br/>
           Last Contact: ${escapeHtml(lastContact)}<br/>
+          ${Number.isInteger(d.uptime_secs) && d.uptime_secs >= 0
+            ? `Last reported uptime: ${formatReportedUptime(d.uptime_secs)}<br/>` : ``}
+          ${deviceBattery(d)
+            ? `Battery: ${batteryBadgeHtml(d.battery_mv, d.battery_pct_est, true)}<br/>${batteryGraph(d.battery_history)}` : ``}
           ${mqttOnline ? `MQTT: Online<br/>` : ``}
           ${d.rssi != null ? `RSSI: ${escapeHtml(d.rssi)}<br/>` : ``}
           ${d.snr != null ? `SNR: ${escapeHtml(d.snr)}<br/>` : ``}
@@ -7333,7 +7433,7 @@ function upsertRoute(r, skipHeat = false) {
 
 async function initialSnapshot() {
   try {
-    const res = await fetch(withToken('/snapshot'), { headers: tokenHeaders() });
+    const res = await fetch(apiPath('/snapshot'));
     const snap = await res.json();
     // The stream supersedes this startup response, even after a disconnect.
     if (wsSnapshotAccepted) return;
@@ -7480,7 +7580,8 @@ function handleWsVisibilityChange() {
   }
   if (wsPausedForHidden) {
     wsPausedForHidden = false;
-    connectWS();
+    if (prodMode) renewMapSession();
+    else connectWS();
   }
 }
 document.addEventListener('visibilitychange', handleWsVisibilityChange);
@@ -7500,6 +7601,16 @@ function handleRealtimeMessage(msg) {
     const d = deviceData.get(id);
     if (d) {
       if (msg.last_seen_ts) d.last_seen_ts = msg.last_seen_ts;
+      if (msg.uptime_received_ts >= (d.uptime_received_ts || 0)) {
+        d.uptime_secs = msg.uptime_secs;
+        d.uptime_received_ts = msg.uptime_received_ts;
+      }
+      if (msg.battery_received_ts >= (d.battery_received_ts || 0)) {
+        d.battery_mv = msg.battery_mv;
+        d.battery_pct_est = msg.battery_pct_est ?? null;
+        d.battery_received_ts = msg.battery_received_ts;
+        d.battery_history = msg.battery_history;
+      }
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_seen_ts')) d.mqtt_seen_ts = msg.mqtt_seen_ts;
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_online_source')) d.mqtt_online_source = msg.mqtt_online_source;
       if (Object.prototype.hasOwnProperty.call(msg, 'mqtt_status_ts')) d.mqtt_status_ts = msg.mqtt_status_ts;
@@ -7509,6 +7620,11 @@ function handleRealtimeMessage(msg) {
       deviceData.set(id, d);
       const m = markers.get(id);
       if (m) {
+        if (mqttOnlyVisible || batteryOnlyVisible) {
+          const visible = shouldShowDeviceOnMap(d);
+          syncLayerMembership(markerLayer, m, visible);
+          if (polylines.has(id)) syncLayerMembership(trailLayer, polylines.get(id), visible);
+        }
         if (m.setStyle) m.setStyle(markerStyleForDevice(d));
         if (m.isPopupOpen()) m.getPopup().update();
         updateMarkerLabel(m, d);
@@ -7554,20 +7670,62 @@ function handleRealtimeMessage(msg) {
   }
 }
 
+// Keep the current view. A renewed cookie is used by the next handshake;
+// the server closes the old socket at its original expiry.
+let renewalTimer;
+let renewalPending;
+let renewalFailures = 0;
+function scheduleRenewal(delay = 12 * 60 * 1000) {
+  clearTimeout(renewalTimer);
+  renewalTimer = setTimeout(renewMapSession, delay);
+}
+
+function renewMapSession() {
+  if (renewalPending) return renewalPending;
+  clearTimeout(renewalTimer);
+  renewalPending = (async () => {
+    const opts = { cache: 'no-store', credentials: 'same-origin',
+      mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000) };
+    const res = await fetch(apiPath('/session/renew'), { ...opts, method: 'POST' });
+    if (res.status === 401) {
+      // Waking after expiry uses the normal, challenge-aware entry point.
+      const page = await fetch(apiPath('/'), opts);
+      if (!page.ok) throw new Error('Map unavailable');
+      if (!page.headers.has('X-Map-Session')) {
+        if (config.turnstileEnabled === 'true' &&
+            (await page.text()).includes('id="turnstile-container"')) {
+          location.assign(apiPath('/') + location.search + location.hash);
+          return;
+        }
+        throw new Error('Session unavailable');
+      }
+    } else if (res.status !== 204) throw new Error('Renewal unavailable');
+    scheduleRenewal();
+    connectWS();
+  })().catch(() => {
+    if (++renewalFailures <= 5) scheduleRenewal(1000 * 2 ** renewalFailures);
+  }).finally(() => { renewalPending = null; });
+  return renewalPending;
+}
+
 function connectWS() {
   if (wsPausedForHidden || ws) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const wsSuffix = (prodMode && apiToken) ? `?token=${encodeURIComponent(apiToken)}` : '';
-  const socket = new WebSocket(`${proto}://${location.host}${apiPath('/ws')}${wsSuffix}`);
+
+  const socket = new WebSocket(`${proto}://${location.host}${apiPath('/ws')}`);
   ws = socket;
 
   socket.onopen = () => console.log("ws connected");
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     if (ws !== socket) return;
     ws = null;
     clearQueuedWsMessages();
     console.log("ws disconnected, retrying...");
-    setTimeout(connectWS, 1500);
+    if (prodMode && [1008, 4001].includes(event?.code)) {
+      if (++renewalFailures <= 5) scheduleRenewal(500 * 2 ** renewalFailures);
+    } else {
+      setTimeout(connectWS, 1500);
+    }
   };
 
   socket.onmessage = (ev) => {
@@ -7576,6 +7734,7 @@ function connectWS() {
 
     if (msg.type === "snapshot") {
       wsSnapshotAccepted = true;
+      if (prodMode) renewalFailures = 0;
       // The snapshot replaces earlier work; a sliced old drain must not replay
       // over it after this connection's authoritative state has been applied.
       clearQueuedWsMessages();
@@ -7707,6 +7866,13 @@ function scheduleLosCheck(force = false, options = {}) {
   }, delay);
 }
 
+if (prodMode) {
+  scheduleRenewal();
+  window.addEventListener('online', renewMapSession);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) renewMapSession();
+  });
+}
 initialSnapshot();
 connectWS();
 setStats();
@@ -7872,6 +8038,7 @@ function buildMapShareUrl(options = {}) {
   const zoom = options.zoom == null ? map.getZoom() : options.zoom;
   const url = new URL(window.location.href);
   clearLinkedDeviceParams(url);
+  for (const key of ['token', 'access_token', 'auth']) url.searchParams.delete(key);
   if (Number.isFinite(lat)) url.searchParams.set('lat', lat.toFixed(5));
   if (Number.isFinite(lon)) url.searchParams.set('lon', lon.toFixed(5));
   url.searchParams.set('zoom', String(zoom));
@@ -8148,6 +8315,25 @@ if (queryLabelsVisible !== null) {
   localStorage.setItem('meshmapShowLabels', showLabels ? 'true' : 'false');
 }
 setLabelsActive(showLabels);
+
+const batteryToggle = document.getElementById('battery-toggle');
+if (batteryToggle && batteryInfoEnabled) {
+  batteryToggle.removeAttribute('hidden');
+  const only = document.getElementById('battery-only-toggle');
+  only.parentElement.hidden = false;
+  only.addEventListener('click', () => {
+    batteryOnlyVisible = !batteryOnlyVisible;
+    only.textContent = batteryOnlyVisible ? 'All' : 'Only';
+    only.classList.toggle('active', batteryOnlyVisible);
+    only.setAttribute('aria-pressed', String(batteryOnlyVisible));
+    only.title = batteryOnlyVisible ? 'Clear battery filter' : 'Only show nodes with voltage readings';
+    setMqttOnlyVisible(mqttOnlyVisible);
+  });
+  batteryToggle.addEventListener('click', () => {
+    setBatteryActive(!showBattery);
+  });
+  setBatteryActive(showBattery);
+}
 
 if (searchInput) {
   searchInput.addEventListener('input', (ev) => {

@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="{{STATIC_BASE}}/vendor/maplibre/maplibre-gl.css"
-    integrity="sha384-JF+nm1xJ1Wse+O5mj+7zpKoPWmNhYx6UJf/zX+dqkO6GfbdjW/xnduVFSSPStPdA"
+    integrity="sha384-0VSxjfmKF/t6E4OLAwRKd90fl8AF2H9tSH2JdL/wZEGOZ02aH7SJvhJj29HLYGS8"
     crossorigin="anonymous" />
   <link rel="stylesheet" href="{{STATIC_BASE}}/styles.css?v={{ASSET_VERSION}}" />
 </head>
@@ -36,7 +36,7 @@
   data-map-radius-show="{{MAP_RADIUS_SHOW}}" data-map-boundary-mode="{{MAP_BOUNDARY_MODE}}"
   data-map-boundary-show="{{MAP_BOUNDARY_SHOW}}" data-map-boundary-name="{{MAP_BOUNDARY_NAME}}"
   data-map-default-layer="{{MAP_DEFAULT_LAYER}}" data-carto-basemap-key="{{CARTO_BASEMAP_KEY}}"
-  data-prod-mode="{{PROD_MODE}}" data-prod-token="{{PROD_TOKEN}}" data-los-elevation-url="{{LOS_ELEVATION_URL}}"
+  data-prod-mode="{{PROD_MODE}}" data-los-elevation-url="{{LOS_ELEVATION_URL}}"
   data-los-elevation-proxy-url="{{LOS_ELEVATION_PROXY_URL}}"
   data-los-sample-min="{{LOS_SAMPLE_MIN}}" data-los-sample-max="{{LOS_SAMPLE_MAX}}"
   data-los-sample-step-meters="{{LOS_SAMPLE_STEP_METERS}}"
@@ -61,6 +61,7 @@
   data-packet-analyzer-url="{{PACKET_ANALYZER_URL}}"
   data-corescope-url="{{CORESCOPE_URL}}"
   data-beacon-url="{{BEACON_URL}}"
+  data-battery-info="{{BATTERYINFO}}"
   data-qr-code-button-enabled="{{QR_CODE_BUTTON_ENABLED}}"
   data-app-version="{{APP_VERSION}}"
   data-weather-radar-enabled="{{WEATHER_RADAR_ENABLED}}"
@@ -150,7 +151,7 @@
       </div>
       <div class="node-size-control">
         <span class="node-size-label">Node size</span>
-        <input class="node-size-range" id="node-size" type="range" min="4" max="14" step="1" />
+        <input class="node-size-range" id="node-size" type="range" min="2" max="28" step="1" />
         <span class="node-size-value" id="node-size-value"></span>
       </div>
       <button class="legend-toggle" id="legend-toggle" type="button">Hide legend</button>
@@ -158,6 +159,7 @@
       <button class="map-toggle" id="topo-toggle" type="button">Topo map</button>
       <button class="map-toggle" id="units-toggle" type="button">Units: km</button>
       <button class="map-toggle" id="labels-toggle" type="button">Labels Off</button>
+      <button class="map-toggle" id="battery-toggle" type="button" hidden>Battery Off</button>
       <button class="map-toggle" id="nodes-toggle" type="button">Hide nodes</button>
       <button class="map-toggle" id="heat-toggle" type="button">Hide heat</button>
       <button class="map-toggle" id="coverage-toggle" type="button">Coverage</button>
@@ -188,7 +190,7 @@
       </div>
       <div class="legend">
         <div class="legend-item"><span class="legend-line legend-trace"></span> Trace/path</div>
-        <div class="legend-item"><span class="legend-line legend-message"></span> Message</div>
+        <div class="legend-item"><span class="legend-line legend-message"></span> Message / data / multipart</div>
         <div class="legend-item"><span class="legend-line legend-advert"></span> Advert</div>
         <div class="legend-history-group" id="legend-history-group">
           <div class="legend-item">
@@ -215,6 +217,11 @@
             (last 5 min)</span>
           <button class="legend-filter-button" id="mqtt-only-toggle" type="button" aria-pressed="false"
             title="Only show MQTT online nodes">Only</button>
+        </div>
+        <div class="legend-item legend-item-filter battery-filter" hidden>
+          <span>Battery voltage</span>
+          <button class="legend-filter-button" id="battery-only-toggle" type="button" aria-pressed="false"
+            title="Only show nodes with voltage readings">Only</button>
         </div>
         <div class="legend-item legend-item-filter"><span class="legend-dot legend-repeater"></span> Repeater
           <button class="legend-filter-button role-filter-button" data-role-filter="repeater" type="button">Shown</button>

@@ -25,8 +25,10 @@
 
 ## Features
 
+- Node popups show **Last reported uptime** from `stats.uptime_secs` or `stats.uptime` in seconds, independently of battery display. This is not a running clock.
+- Set `BATTERYINFO=TRUE` in `.env` and recreate the map container to show MQTT battery voltage, optional `stats.battery_pct_est` (0–100, with `stats.battery_mv`) or a single-cell voltage estimate, and a recent trend in node popups. Use **Battery** beside **Labels** for optional marker badges, or **Battery voltage → Only** in the legend to filter nodes. Defaults to `FALSE`.
 - Live node markers, explicit device roles, node search, and MQTT presence indicators.
-- Animated routes with 1-, 2-, and 3-byte hop prefixes, path filters, and packet details.
+- Animated routes with 1-, 2-, and 3-byte hop prefixes, path filters, and distinct Path, Trace, GroupData and Multipart details.
 - Activity heatmaps, optional trails, retained route history, and incoming/outgoing peer statistics.
 - Line-of-sight profiles and propagation tools for exploring terrain and antenna placement.
 - Optional MeshMapper or legacy coverage layers, plus radar and wind overlays.
@@ -44,6 +46,7 @@ Routes come from decoded packet paths, not a survey of every possible RF link. M
 - [CTMesh](https://meshcore-map.ctmesh.org/)
 - [Long Island Mesh](https://map.limesh.org/)
 - [Upstate New York's Capital District](https://map.upst8me.sh/)
+- [Virginia Mesh](https://meshmap.rcreasey.com/)
 - [Florida Mesh](https://live.mc.flmesh.us/)
 - [Texas Mesh](https://livemap.meshtexas.org/)
 - [Utah Mesh](https://map.mwmesh.com/)
@@ -159,7 +162,7 @@ See [`.env.example`](./.env.example) for template values, the [setup guide](./ho
 
 Dark maps use keyless OpenFreeMap. CARTO is optional for satellite labels and server-generated dark social previews, not a prerequisite for the interactive dark map. See [optional CARTO configuration](./howto.md#optional-carto-key-for-satellite-labels-and-dark-previews).
 
-**Production authentication:** Turnstile is active only with `PROD_MODE=true`. Its browser authentication covers map/WebSocket sessions; protected API endpoints still require `PROD_TOKEN`. A browser verification cookie is not an API credential. See [production access](./docs.md#production-token).
+**Production access:** The map stays public. Visitors receive short-lived browser sessions, optionally gated by Turnstile. Keep `PROD_TOKEN` in installed integrations only. After upgrading, rotate previously exposed credentials. See [production access](./docs.md#production-token).
 
 ### Coverage age windows
 

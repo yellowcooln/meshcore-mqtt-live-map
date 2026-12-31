@@ -40,8 +40,8 @@ def worker(tmp_path, monkeypatch):
   if not package.exists():
     if "MESHCORE_TEST_NODE_MODULES" in os.environ:
       pytest.fail("Configured packet-decoder test dependency is missing")
-    pytest.skip("Install @michaelhart/meshcore-decoder@0.3.0 for real worker tests")
-  assert json.loads(package.read_text())["version"] == "0.3.0"
+    pytest.skip("Install @michaelhart/meshcore-decoder@0.4.0 for real worker tests")
+  assert json.loads(package.read_text())["version"] == "0.4.0"
   (tmp_path / "node_modules").symlink_to(modules.resolve(), target_is_directory=True)
   tree = ast.parse(Path(decoder.__file__).read_text())
   fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
@@ -259,6 +259,102 @@ def test_worker_fails_closed_on_verification_fault(worker, fault):
   assert VALID not in json.dumps(bad)
   assert len(json.dumps(bad)) < 256
   assert "location" not in bad
+
+
+# Path, Trace and Multipart fixtures from meshcore-decoder 0.4.0 tests.
+@pytest.mark.parametrize('wire,kind,hops', [
+  ('2105F464C77E411279399EFE1942B8A3FFA10F54D9C602FF2C8CF4', 8, ['F4','64','C7','7E','41']),
+  ('2102AABB02DEAD11' + 'CD'*16, 8, ['AA','BB']),
+  ('201144CCDD4100AB1279399E' + 'CD'*16, 8, ['00AB']),
+  ('21820000AB12ABCD1279399E' + 'CD'*16, 8, ['0000AB','12ABCD']),
+  ('2202AABB02DEAD11' + 'CD'*16, 8, []),
+  ('230102030402AABB02DEAD11' + 'CD'*16, 8, []),
+  ('260130A24D89BD0000000000FB', 9, ['FB']),
+  ('1902AABB11ABCD' + 'CD'*16, 6, ['AA','BB']),
+  ('1A02AABB11ABCD' + 'CD'*16, 6, []),
+  ('2A01AA1311223344', 10, []),
+  ('2901AA1311223344', 10, ['AA']),
+  ('2901AA22C0FFEE', 10, ['AA']),
+  ('0D04B891647EBB40BA70', 3, []),
+])
+def test_wire_routes(ingest, monkeypatch, wire, kind, hops):
+  app = ingest
+  monkeypatch.setattr(app, 'ROUTE_PAYLOAD_TYPES_SET', {2,4,5,6,8,9,10})
+  payload = json.dumps({'raw':wire, 'direction':'rx'}).encode()
+  meta = decoder._try_parse_payload(TOPIC, payload)[1]['decoder_meta']
+  assert meta and meta['payloadType'] == kind
+  deliver(app, payload)
+  routes = [e for e in app.update_queue._queue if e.get('type') == 'route']
+  assert [r['path_hashes'] for r in routes] == ([hops] if hops else [])
+  if routes:
+    assert routes[0]['payload_type'] == kind
+    assert 'decrypted' not in routes[0] and 'payload' not in routes[0]
+
+
+@pytest.mark.parametrize('wire', ['2901AA03112233','2101AA127939','1901AA11AA',
+                                  '2196' + 'AA'*66 + '1279399E'])
+def test_invalid_route_payloads(ingest, wire):
+  payload = json.dumps({'raw':wire}).encode()
+  assert decoder._try_parse_payload(TOPIC, payload)[1]['result'] == 'invalid_packet'
+  deliver(ingest, payload)
+  assert not any(e.get('type') == 'route' for e in ingest.update_queue._queue)
+
+
+@pytest.mark.parametrize('wire,kind', [
+  ('2102AABB02DEAD11' + 'CD'*16, 8),
+  ('1902AABB11ABCD' + 'CD'*16, 6),
+  ('2902AABB1311223344', 10),
+])
+def test_flood_reaches_live_routes_without_duplicate_lines(ingest, monkeypatch, wire, kind):
+  app = ingest
+  import state
+  import time
+  ids = ['AA'*32, 'BB'*32, RECEIVER]
+  for index, key in enumerate(ids):
+    app.devices[key] = state.DeviceState(key, 42 + index/100, -71, time.time())
+  decoder._rebuild_node_hash_map()
+  emitted = []
+  async def collect(batch):
+    emitted.extend(item['route'] for item in batch if item['type'] == 'route')
+  monkeypatch.setattr(app, '_broadcast_payloads', collect)
+  async def replay():
+    task = asyncio.create_task(app.broadcaster())
+    try:
+      for _ in range(2):
+        deliver(app, json.dumps({'raw':wire, 'direction':'rx'}).encode())
+      for _ in range(100):
+        if len(emitted) == 2 or task.done():
+          break
+        await asyncio.sleep(.01)
+      assert len(emitted) == 2
+      assert len(app.routes) == 1
+      assert emitted[0]['payload_type'] == kind
+      assert emitted[0]['point_ids'] == ids
+      assert emitted[0]['hashes'] == ['AA','BB']
+    finally:
+      task.cancel()
+      try:
+        await task
+      except asyncio.CancelledError:
+        pass
+  asyncio.run(replay())
+
+
+def test_short_packet_scope_and_allowlist(ingest, monkeypatch):
+  wire = '2901AA1311223344'
+  assert not decoder._looks_like_hex(wire)
+  raw = bytes.fromhex(wire)
+  for payload in [raw, json.dumps({'bytes': list(raw)}).encode(),
+                  json.dumps({'raw': base64.b64encode(raw).decode()}).encode()]:
+    assert decoder._try_parse_payload(TOPIC, payload)[1]['decoder_meta']['payloadType'] == 10
+  assert not decoder._try_parse_payload(TOPIC.replace('/packets', '/status'),
+                                        json.dumps({'raw':wire}).encode())[1]['decoder_meta']
+  assert decoder._try_parse_payload(TOPIC, wire.encode())[1]['decoder_meta']['payloadType'] == 10
+  for field in ['name','public_key','data','payload']:
+    assert not decoder._try_parse_payload(TOPIC,json.dumps({field:wire}).encode())[1]['decoder_meta']
+  monkeypatch.setattr(ingest, 'ROUTE_PAYLOAD_TYPES_SET', {8,9})
+  deliver(ingest, json.dumps({'raw':wire}).encode())
+  assert not any(e.get('type') == 'route' for e in ingest.update_queue._queue)
 
 
 def test_nonadvert_multibyte_routing_and_channel_secret_preserved(ingest, monkeypatch):

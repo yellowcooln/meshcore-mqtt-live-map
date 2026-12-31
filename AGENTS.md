@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Current version: `1.10.5` (see `VERSIONS.md`).
+Current version: `1.11.0` (see `VERSIONS.md`).
 
 ## Project Structure & Module Organization
 - `backend/app.py` wires FastAPI routes, MQTT lifecycle, and websocket broadcast flow.
@@ -20,7 +20,7 @@ Current version: `1.10.5` (see `VERSIONS.md`).
 - `deploy/` contains image-based examples for compose, Swarm, and Kubernetes.
 - `data/` stores persisted state (`state.json`), route history (`route_history.jsonl`), role overrides (`device_roles.json`), and optional neighbor overrides (`neighbor_overrides.json`).
 - `.env` holds dev runtime settings; `.env.example` mirrors template defaults.
-- `VERSION.txt` tracks the current version (now `1.10.5`); append changes in `VERSIONS.md`.
+- `VERSION.txt` tracks the current version (now `1.11.0`); append changes in `VERSIONS.md`.
 
 ## Build, Test, and Development Commands
 - `docker compose up -d --build` rebuilds and restarts the backend (preferred workflow).
@@ -97,7 +97,7 @@ Current version: `1.10.5` (see `VERSIONS.md`).
 - Dev route debug: in non-prod mode (`PROD_MODE=false`), clicking a route line logs hop-by-hop details to the browser console (distance, hashes, origin/receiver, timestamps).
 - Turnstile protection only activates when `PROD_MODE=true` and requires
   `TURNSTILE_ENABLED`, `TURNSTILE_SITE_KEY`, and `TURNSTILE_SECRET_KEY`.
-- Turnstile browser auth (`meshmap_auth`/`?auth=`) is used for map + WebSocket sessions; protected API routes still require `PROD_TOKEN`.
+- A verified challenge alone does not authorize gated APIs or sockets. Use a map session or an independent machine credential.
 - Discord/social embeds can be allowlisted under Turnstile via
   `TURNSTILE_BOT_BYPASS` and `TURNSTILE_BOT_ALLOWLIST`.
 - Route hash collisions prefer known neighbors (and optional overrides); long path lists are skipped via `ROUTE_PATH_MAX_LEN`.
