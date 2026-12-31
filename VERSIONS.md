@@ -1,18 +1,27 @@
 # Versions
 
-## v1.11.0 (12-29-2026)
-- Added last reported uptime to node popups from live MQTT status reports, independent of battery display (#146).
-- Shortened map battery badges to percentages where available; voltage and history remain in the popup.
-- Prefer optional `stats.battery_pct_est` alongside `stats.battery_mv` for node badges and popups. Voltage-only reports still use the single-cell curve. Thanks to @damalsEU for testing and reporting the discrepancy in #146.
-- Expanded the node size slider from 4–14 px to 2–28 px and linked live route widths, dash spacing and node outlines to it. The 8 px default appearance and saved preferences are unchanged.
-- Fixed a credential disclosure in production mode. The map no longer sends the operator’s `PROD_TOKEN` to browsers. Thanks to Ugur Celik for reporting it.
-- Added automatically renewed, 15-minute HttpOnly browser sessions for HTTP and WebSocket access using `itsdangerous` 2.2.0. Public maps remain public, optional Turnstile verification still applies, and installed clients can keep using their configured token.
-- Updated the service worker to retire old caches and avoid storing session pages. Added regression tests for authentication, session expiry, WebSocket origins, Turnstile, subpaths and browser storage.
-- **Upgrade:** Rotate previously exposed `PROD_TOKEN` values after upgrading, update integrations and clear any cached map HTML at your reverse proxy or CDN.
-- Added opt-in `BATTERYINFO=TRUE` voltage badges, a Battery switch and persistent trend graphs. Adapted the toggle, label styling and tests from [@damalsEU](https://github.com/damalsEU)’s [issue #146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146).
-- Added battery voltage and color-coded single-cell charge estimates to node popups from live `stats.battery_mv` reports ([#146](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146)). Retained replays and unrelated updates do not refresh the reading. The map estimates charge locally with 4.20 V as full, without RF polling.
-- Added a battery-only node filter and labeled voltage graphs. Matched full public keys case-insensitively, capped battery storage and separated standalone voltage reports from MQTT presence.
+## v1.11.0 (12-30-2026)
+
+### Security and upgrade instructions
+
+- Fixed a production credential disclosure reported by Ugur Celik. The map no longer sends the operator’s `PROD_TOKEN` to browsers. **After upgrading all instances, purge cached map HTML at your reverse proxy or CDN, rotate any previously exposed `PROD_TOKEN`, and update installed integrations with the new value.**
+- Public maps remain public. Browsers now use automatically renewed 15-minute HttpOnly sessions for HTTP and WebSocket access (`itsdangerous` 2.2.0). Optional Turnstile verification and installed client token access remain supported. The service worker retires old caches and avoids storing session pages.
+
+### Node telemetry
+
+- Added **Last reported uptime** to node popups from live MQTT `stats.uptime_secs` or `stats.uptime` in seconds. Uptime works independently of battery display and does not count forward between reports.
+- Set `BATTERYINFO=TRUE` to enable voltage readings, compact color-coded percentage badges, a battery-only filter and persistent voltage graphs. Battery collection is off by default. Popups show voltage and up to 48 occupied five-minute intervals of history.
+- Send `stats.battery_mv` with an optional `stats.battery_pct_est` (0–100). Badges show the supplied percentage, a local single-cell estimate marked `≈` when available, or voltage alone. The map does not poll radios. Standalone telemetry does not mark nodes MQTT online, and retained messages do not refresh readings.
+- Thanks to [@damalsEU](https://github.com/damalsEU) for the [#146 patch](https://github.com/yellowcooln/meshcore-mqtt-live-map/issues/146), including the battery toggle, label styling and tests, and for testing the changes on a live mesh.
+
+### Map and community
+
+- Expanded the node size slider from 4–14 px to 2–28 px. Route widths, dash spacing and node outlines scale with node size. The 8 px default appearance and saved preferences are unchanged.
 - Fixed a Leaflet rendering error by waiting for the final radar tile callback to finish before removing the preload layer.
+- Added [Virginia Mesh](https://meshmap.rcreasey.com/) to the US community map directory.
+
+### Dependencies
+
 - Updated `@michaelhart/meshcore-decoder` 0.3.0 → 0.4.0 ([#148](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/148)) and verified signed adverts with the new decoder.
 - Updated MapLibre GL 6.22.0 → 6.23.1 ([#150](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/150)), refreshed the stylesheet integrity hash and retired stale renderer caches.
 - Updated `qrcode` 8.3 → 8.3.1 ([#149](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/149)) for mask and image fixes and FastAPI 0.168.1 → 0.170.1 (including [#151](https://github.com/yellowcooln/meshcore-mqtt-live-map/pull/151)) for router cache handling.
