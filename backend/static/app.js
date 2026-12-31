@@ -365,7 +365,7 @@ function routeStyleForDisplay(payloadType, routeMode, arcadeMode = false) {
   const payloadNum = Number(payloadType);
   const isAdvert = payloadNum === 4;
   const isTrace = payloadNum === 8 || payloadNum === 9;
-  const isMessage = payloadNum === 2 || payloadNum === 5;
+  const isMessage = [2, 5, 6, 10].includes(payloadNum);
   const style = {
     color: isAdvert
       ? '#2ecc71'
@@ -751,6 +751,7 @@ const historyFilterLabel = document.getElementById('history-filter-label');
 const historyByteFilterSelect = document.getElementById('history-byte-filter');
 const historyLinkSizeInput = document.getElementById('history-link-size');
 const historyLinkSizeValue = document.getElementById('history-link-size-value');
+const routePacketSelect = document.getElementById('route-packet-filter');
 const routeByteFilterSelect = document.getElementById('route-byte-filter');
 const routeNodeFilterInput = document.getElementById('route-node-filter');
 const routeNodeFilterResults = document.getElementById('route-node-filter-results');
@@ -1085,7 +1086,7 @@ function setStats() {
   const onlineTotal = mqttPresenceKnown ? mqttConnectedTotal : onlineOnMap;
   const totalRoutes = routeLines.size;
   const visibleRoutes = getVisibleRouteCount();
-  const routeFiltersInactive = routeByteFilter.has('all') &&
+  const routeFiltersInactive = !routePacketSelect?.value && routeByteFilter.has('all') &&
     !routeNodeFilterText.trim();
   const routeLabel = routeFiltersInactive || visibleRoutes === totalRoutes
     ? `${visibleRoutes} routes`
@@ -2698,6 +2699,11 @@ function routeHashByteWidth(hash) {
   return normalized.length / 2;
 }
 
+function routeMatchesPacketFilter(meta) {
+  const selected = routePacketSelect?.value;
+  return !selected || selected === String(meta?.payload_type);
+}
+
 function routeMatchesByteFilter(meta) {
   if (!meta || routeByteFilter.has('all')) return true;
   const hashes = Array.isArray(meta.hashes) ? meta.hashes : [];
@@ -2784,7 +2790,7 @@ function routeMatchesRoleFilter(meta) {
 
 function routeVisibleForCurrentFilters(meta) {
   return nodesVisible && !mqttOnlyVisible && !batteryOnlyVisible &&
-    routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
+    routeMatchesPacketFilter(meta) && routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
     routeMatchesRoleFilter(meta);
 }
 
@@ -2964,7 +2970,7 @@ function buildAnalyzerLink(kind, value) {
 }
 
 function showRouteDetails(meta) {
-  if (!meta || !routeMatchesByteFilter(meta) || !routeMatchesNodeFilter(meta)) {
+  if (!meta || !routeMatchesPacketFilter(meta) || !routeMatchesByteFilter(meta) || !routeMatchesNodeFilter(meta)) {
     hideRouteDetailsPanel();
     return;
   }
@@ -3007,7 +3013,7 @@ function showRouteDetails(meta) {
     const totalDistance = Number.isFinite(meta.distance_m)
       ? formatDistanceUnits(meta.distance_m)
       : null;
-    routeDetailsTotal.textContent = totalDistance ? `Total distance: ${totalDistance}` : '';
+    routeDetailsTotal.textContent = [meta.payload_label, totalDistance && `Total distance: ${totalDistance}`].filter(Boolean).join(' · ');
   }
 
   if (routeDetailsContent) {
@@ -5802,7 +5808,10 @@ function formatLastContact(tsSeconds) {
 function payloadTypeLabel(pt) {
   const val = Number(pt);
   if (val === 4) return 'Advert';
-  if (val === 8 || val === 9) return 'Trace';
+  if (val === 8) return 'Path';
+  if (val === 9) return 'Trace';
+  if (val === 6) return 'GroupData';
+  if (val === 10) return 'Multipart';
   if (val === 2 || val === 5) return 'Message';
   return Number.isFinite(val) ? `Type ${val}` : 'Unknown';
 }
@@ -7352,7 +7361,7 @@ function handleRouteClick(routeId, ev) {
     const latlngs = entry.line.getLatLngs ? entry.line.getLatLngs() : [];
     entry.meta = buildRouteLogMeta({ id: routeId, points: latlngs.map(pt => [pt.lat, pt.lng]) });
   }
-  if (!routeMatchesByteFilter(entry.meta)) {
+  if (!routeMatchesPacketFilter(entry.meta) || !routeMatchesByteFilter(entry.meta)) {
     return;
   }
   logRouteDetails(entry.meta, ev && ev.latlng);
@@ -8245,6 +8254,8 @@ if (unitsToggle) {
     setDistanceUnits(next);
   });
 }
+
+routePacketSelect?.addEventListener('change', syncRouteFilterDisplays);
 
 if (routeByteFilterSelect) {
   routeByteFilterSelect.addEventListener('change', (ev) => {

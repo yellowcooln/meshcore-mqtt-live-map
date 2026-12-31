@@ -26,6 +26,7 @@ const mqttConnectedTotal = 40;
 const routeLines = {{size: 60}};
 const historyLines = {{size: 0}};
 const routeByteFilter = new Set({json.dumps(['2b', '3b'] if filtered else ['all'])});
+const routePacketSelect = null;
 const routeNodeFilterText = '';
 const routeHistoryEnabled = {json.dumps(history_enabled)};
 const getVisibleRouteCount = () => {19 if filtered else 60};

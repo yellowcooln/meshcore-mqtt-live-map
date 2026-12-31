@@ -536,7 +536,9 @@ Device + route tuning:
 - `TRAIL_MAX_SEGMENT_KM` (max drawn distance between consecutive trail points; default `10`, `0` disables splitting)
 - `ROUTE_TTL_SECONDS`
 - `ROUTE_PATH_MAX_LEN` (skip oversized path-hash lists)
-- `ROUTE_PAYLOAD_TYPES` (packet types used for live routes)
+- `ROUTE_PAYLOAD_TYPES` defaults to `8,9,2,5,4,6,10` (Path, Trace, direct message, group message, advert, GroupData, Multipart). Existing explicit lists remain authoritative. Add `6,10` to both live and history lists to opt in on an existing deployment, then recreate the container.
+- **Live packet type** filters the current lines alongside path width, role and node filters. It resets on refresh and does not change collected history. GroupData and Multipart share the blue message style and have distinct route details. Multipart shows packet routes, not reassembled content. Repeated receptions of the same message at one observer update one live line.
+- Flood and transport-flood packets use the recorded header path, including for encrypted Path packets. Direct routing instructions are not completed hops. Trace uses the trace payload. Hop count and bytes per hop are independent. Short hex frames are recognized on `/packets` in explicit RF fields such as `raw` and `packet_hex`, or as bare hex, not by scanning arbitrary text. The decoder validates the packet and supported inner structures before routing.
 - `ROUTE_MAX_HOP_DISTANCE` (km; prunes unrealistic hops)
 - `ROUTE_INFRA_ONLY` (true = only repeaters/rooms in route lines)
 - `ROUTE_NEIGHBOR_DEBUG` (logs collided-neighbor route selections; default `false` to avoid high-volume log noise)
@@ -552,7 +554,7 @@ History overlay:
 - `ROUTE_HISTORY_MAX_SEGMENTS`
 - `ROUTE_HISTORY_COMPACT_INTERVAL`
 - `ROUTE_HISTORY_FILE`
-- `ROUTE_HISTORY_PAYLOAD_TYPES`
+- `ROUTE_HISTORY_PAYLOAD_TYPES` defaults to the live list when unset.
 - `ROUTE_HISTORY_ALLOWED_MODES` (comma-separated route modes; default `path`)
 - `HISTORY_BYTE_FILTER_DEFAULT` (default History Path bytes checkbox state; `all`, `1b`, `2b`, `3b`, or comma combos)
 - `HISTORY_LINK_SCALE` (default history line weight multiplier)

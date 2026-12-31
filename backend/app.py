@@ -502,19 +502,19 @@ git_update_info = {
 mqtt_presence_last_summary: Dict[str, int] = {}
 
 
-def _normalize_route_hashes_for_path_length(
+def _normalize_route_hashes_for_width(
   path_hashes: Any,
-  path_length: Any,
+  path_hash_size: Any,
 ) -> Optional[List[Any]]:
   if not isinstance(path_hashes, list) or not path_hashes:
     return None
   try:
-    path_length_int = int(path_length) if path_length is not None else None
+    hash_width = int(path_hash_size) if path_hash_size is not None else None
   except (TypeError, ValueError):
-    path_length_int = None
-  if path_length_int not in (2, 3):
+    hash_width = None
+  if hash_width not in (2, 3):
     return list(path_hashes)
-  width = path_length_int * 2
+  width = hash_width * 2
   normalized: List[Any] = []
   changed = False
   for item in path_hashes:
@@ -2857,7 +2857,7 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
   message_hash = debug.get("packet_hash") or decoder_meta.get("messageHash")
   snr_values = decoder_meta.get("snrValues")
   path_header = decoder_meta.get("path")
-  path_length = decoder_meta.get("pathLength")
+  path_hash_size = decoder_meta.get("pathHashSize")
   direction = debug.get("direction")
   receiver_id = _device_id_from_topic(msg.topic)
   route_origin_id = None
@@ -2913,12 +2913,13 @@ def _handle_mqtt_message(client, userdata, msg: mqtt.MQTTMessage):
       state.state_dirty = True
 
   route_hashes = None
-  if path_hashes and isinstance(path_hashes, list):
+  # Trace carries measured hops. Path payloads are encrypted; only flood
+  # headers record traversed hops. Direct headers are future instructions.
+  if payload_type == 9:
     route_hashes = path_hashes
-  elif payload_type not in (8, 9) and isinstance(path_header, list):
-    if route_type in (0, 1):
-      route_hashes = path_header
-  route_hashes = _normalize_route_hashes_for_path_length(route_hashes, path_length)
+  elif route_type in (0, 1):
+    route_hashes = path_header
+  route_hashes = _normalize_route_hashes_for_width(route_hashes, path_hash_size)
 
   route_emitted = False
   if route_hashes and payload_type in ROUTE_PAYLOAD_TYPES_SET:

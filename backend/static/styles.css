@@ -690,6 +690,15 @@
       border-top: 1px solid rgba(255, 255, 255, .12);
     }
 
+    #route-packet-filter {
+      max-width: 55%;
+      color: inherit;
+      background: #233041;
+      border: 1px solid rgba(255, 255, 255, .3);
+      border-radius: 5px;
+      padding: 4px;
+    }
+
     .route-byte-label {
       opacity: 0.78;
       font-size: 11px;

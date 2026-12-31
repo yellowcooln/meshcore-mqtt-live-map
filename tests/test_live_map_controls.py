@@ -4,6 +4,23 @@ import subprocess
 SOURCE = (Path(__file__).parents[1] / 'backend/static/app.js').read_text()
 
 
+def test_packet_type_labels_and_filter():
+  js = '\n'.join('function ' + name + SOURCE.split('function ' + name, 1)[1].split('\n}', 1)[0] + '\n}'
+                 for name in ['payloadTypeLabel(', 'routeMatchesPacketFilter('])
+  subprocess.run(['node', '-e', js + """
+const assert = require('node:assert/strict');
+const routePacketSelect = {value:''};
+for (const [payload_type, name] of [[6,'GroupData'],[8,'Path'],[9,'Trace'],[10,'Multipart']]) {
+  assert.equal(payloadTypeLabel(payload_type),name);
+  assert(routeMatchesPacketFilter({payload_type}));
+  routePacketSelect.value = String(payload_type);
+  assert(routeMatchesPacketFilter({payload_type}));
+  assert(!routeMatchesPacketFilter({payload_type:4}));
+  routePacketSelect.value = '';
+}
+"""], check=True, timeout=5)
+
+
 def test_radar_removed_after_leaflet_tile_ready_returns():
   js = SOURCE[SOURCE.index('function stopRadarPreload('):
               SOURCE.index('async function refreshRadarLayer(')]

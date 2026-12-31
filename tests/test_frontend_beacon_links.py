@@ -23,7 +23,7 @@ const escapeHtmlAttr = value => String(value ?? '').replaceAll('&', '&amp;')
   .replaceAll('"', '&quot;').replaceAll("'", '&#39;')
   .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const escapeHtml = escapeHtmlAttr;
-const routeMatchesByteFilter = () => true, routeMatchesNodeFilter = () => true;
+const routeMatchesPacketFilter = () => true, routeMatchesByteFilter = () => true, routeMatchesNodeFilter = () => true;
 let activeRouteDetailsMeta, activeRouteDetailsId;
 const routeDetailsPanel = null, routeDetailsTotal = null;
 const element = () => ({children: [], innerHTML: '', append(...v) {this.children.push(...v);},
