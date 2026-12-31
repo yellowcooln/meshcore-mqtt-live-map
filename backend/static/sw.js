@@ -3,7 +3,7 @@ const meshmapHomePath = MESHMAP_APP_BASE ? `${MESHMAP_APP_BASE}/` : '/';
 const meshmapManifestPath = MESHMAP_APP_BASE
   ? `${MESHMAP_APP_BASE}/manifest.webmanifest`
   : '/manifest.webmanifest';
-const CACHE_NAME = 'meshmap-pwa-v31-decoder-routes';
+const CACHE_NAME = 'meshmap-pwa-v32-route-cadence';
 const CORE_ASSETS = [meshmapManifestPath];
 
 self.addEventListener('install', (event) => {

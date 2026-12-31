@@ -16,9 +16,9 @@
 
 ### Map and community
 
-- Expanded the node size slider from 4–14 px to 2–28 px. Route widths, dash spacing and node outlines scale with node size. The 8 px default appearance and saved preferences are unchanged.
+- Expanded the node size slider from 4–14 px to 2–28 px. Route widths, dash spacing and node outlines scale with node size. Dash animation keeps a consistent cadence at all sizes. The 8 px default appearance and saved preferences are unchanged.
 - Fixed Path route reconstruction using recorded flood headers, not encrypted payload bytes or direct forwarding instructions. Preserved leading zeros in multi-byte hop prefixes and added support for short packet frames.
-- Added a live packet type filter and distinct Path, Trace, GroupData and Multipart labels. Existing deployments with explicit `ROUTE_PAYLOAD_TYPES` or `ROUTE_HISTORY_PAYLOAD_TYPES` lists should append `6,10` to include GroupData and Multipart.
+- Added distinct Path, Trace, GroupData and Multipart labels. Existing deployments with explicit `ROUTE_PAYLOAD_TYPES` or `ROUTE_HISTORY_PAYLOAD_TYPES` lists should append `6,10` to include GroupData and Multipart.
 - Fixed a Leaflet rendering error by waiting for the final radar tile callback to finish before removing the preload layer.
 - Added [Virginia Mesh](https://meshmap.rcreasey.com/) to the US community map directory.
 

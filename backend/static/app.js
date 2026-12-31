@@ -751,7 +751,6 @@ const historyFilterLabel = document.getElementById('history-filter-label');
 const historyByteFilterSelect = document.getElementById('history-byte-filter');
 const historyLinkSizeInput = document.getElementById('history-link-size');
 const historyLinkSizeValue = document.getElementById('history-link-size-value');
-const routePacketSelect = document.getElementById('route-packet-filter');
 const routeByteFilterSelect = document.getElementById('route-byte-filter');
 const routeNodeFilterInput = document.getElementById('route-node-filter');
 const routeNodeFilterResults = document.getElementById('route-node-filter-results');
@@ -1086,7 +1085,7 @@ function setStats() {
   const onlineTotal = mqttPresenceKnown ? mqttConnectedTotal : onlineOnMap;
   const totalRoutes = routeLines.size;
   const visibleRoutes = getVisibleRouteCount();
-  const routeFiltersInactive = !routePacketSelect?.value && routeByteFilter.has('all') &&
+  const routeFiltersInactive = routeByteFilter.has('all') &&
     !routeNodeFilterText.trim();
   const routeLabel = routeFiltersInactive || visibleRoutes === totalRoutes
     ? `${visibleRoutes} routes`
@@ -2234,6 +2233,8 @@ function setRadarVisible(visible) {
 }
 
 function updateNodeSizeUi() {
+  // Move one complete dash + gap per cycle, including on saved-size startup.
+  document.documentElement.style.setProperty('--route-dash-shift', `${-30 * nodeStrokeScale()}px`);
   if (nodeSizeInput) {
     nodeSizeInput.value = String(nodeMarkerRadius);
   }
@@ -2699,11 +2700,6 @@ function routeHashByteWidth(hash) {
   return normalized.length / 2;
 }
 
-function routeMatchesPacketFilter(meta) {
-  const selected = routePacketSelect?.value;
-  return !selected || selected === String(meta?.payload_type);
-}
-
 function routeMatchesByteFilter(meta) {
   if (!meta || routeByteFilter.has('all')) return true;
   const hashes = Array.isArray(meta.hashes) ? meta.hashes : [];
@@ -2790,7 +2786,7 @@ function routeMatchesRoleFilter(meta) {
 
 function routeVisibleForCurrentFilters(meta) {
   return nodesVisible && !mqttOnlyVisible && !batteryOnlyVisible &&
-    routeMatchesPacketFilter(meta) && routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
+    routeMatchesByteFilter(meta) && routeMatchesNodeFilter(meta) &&
     routeMatchesRoleFilter(meta);
 }
 
@@ -2970,7 +2966,7 @@ function buildAnalyzerLink(kind, value) {
 }
 
 function showRouteDetails(meta) {
-  if (!meta || !routeMatchesPacketFilter(meta) || !routeMatchesByteFilter(meta) || !routeMatchesNodeFilter(meta)) {
+  if (!meta || !routeMatchesByteFilter(meta) || !routeMatchesNodeFilter(meta)) {
     hideRouteDetailsPanel();
     return;
   }
@@ -7361,7 +7357,7 @@ function handleRouteClick(routeId, ev) {
     const latlngs = entry.line.getLatLngs ? entry.line.getLatLngs() : [];
     entry.meta = buildRouteLogMeta({ id: routeId, points: latlngs.map(pt => [pt.lat, pt.lng]) });
   }
-  if (!routeMatchesPacketFilter(entry.meta) || !routeMatchesByteFilter(entry.meta)) {
+  if (!routeMatchesByteFilter(entry.meta)) {
     return;
   }
   logRouteDetails(entry.meta, ev && ev.latlng);
@@ -8254,8 +8250,6 @@ if (unitsToggle) {
     setDistanceUnits(next);
   });
 }
-
-routePacketSelect?.addEventListener('change', syncRouteFilterDisplays);
 
 if (routeByteFilterSelect) {
   routeByteFilterSelect.addEventListener('change', (ev) => {

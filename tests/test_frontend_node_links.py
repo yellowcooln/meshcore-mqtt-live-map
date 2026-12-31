@@ -49,7 +49,7 @@ const baseLayer = 'dark', distanceUnits = 'mi', historyFilterMode = 0;
 const historyVisible = false, heatVisible = false, coverageVisible = false;
 const radarVisible = false, weatherRadarLayerEnabled = false;
 const weatherWindLayerEnabled = false, showLabels = false, nodesVisible = true;
-const routePacketSelect = null, hud = null, historyByteFilter = new Set(), routeByteFilter = new Set();
+const hud = null, historyByteFilter = new Set(), routeByteFilter = new Set();
 const routeNodeFilterText = '', visibleRoles = new Set(['repeater']);
 const serializeByteFilterSet = () => 'all';
 const vectorRenderer = {}, markerLayer = {}, trailLayer = {};

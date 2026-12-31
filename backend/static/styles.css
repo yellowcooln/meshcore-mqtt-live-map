@@ -690,15 +690,6 @@
       border-top: 1px solid rgba(255, 255, 255, .12);
     }
 
-    #route-packet-filter {
-      max-width: 55%;
-      color: inherit;
-      background: #233041;
-      border: 1px solid rgba(255, 255, 255, .3);
-      border-radius: 5px;
-      padding: 4px;
-    }
-
     .route-byte-label {
       opacity: 0.78;
       font-size: 11px;
@@ -1640,7 +1631,7 @@
     }
 
     .route-animated {
-      animation: route-dash 8s linear infinite;
+      animation: route-dash 1.2s linear infinite;
       stroke-linecap: butt;
       stroke-linejoin: miter;
       pointer-events: auto;
@@ -1703,7 +1694,7 @@
 
     @keyframes route-dash {
       to {
-        stroke-dashoffset: -200;
+        stroke-dashoffset: var(--route-dash-shift, -30px);
       }
     }
 
