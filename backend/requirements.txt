@@ -1,4 +1,4 @@
-fastapi==0.170.1
+fastapi==0.170.8
 uvicorn[standard]==0.58.0
 paho-mqtt==2.2.0
 httpx==0.29.0
